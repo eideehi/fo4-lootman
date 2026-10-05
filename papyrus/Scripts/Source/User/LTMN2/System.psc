@@ -740,7 +740,9 @@ Function DeliverLootManInventory()
         Else
             movedItems = LTMN2:LootMan.TransferInventoryItems(properties.LootManRef, properties.LootManWorkshopRef, properties.ITEM_TYPE_ALL, -1, properties.ObjectTypeLooseMod, !properties.DisplayPickupMessage)
         EndIf
-        LogSystemEvent("lootman_inventory_delivered", "destination=" + destination + " moved_forms=" + movedItems + " remaining_count=" + properties.LootManRef.GetItemCount() + " suppress_messages=" + (!properties.DisplayPickupMessage))
+        If (movedItems > 0)
+            LogSystemEvent("lootman_inventory_delivered", "destination=" + destination + " moved_forms=" + movedItems + " remaining_count=" + properties.LootManRef.GetItemCount() + " suppress_messages=" + (!properties.DisplayPickupMessage))
+        EndIf
     EndIf
 EndFunction
 
