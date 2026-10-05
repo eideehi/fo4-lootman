@@ -86,6 +86,14 @@ namespace papyrus_lootman
 		return false;
 	}
 
+	bool LootPassBudget::IsPastCeiling() const
+	{
+		// Non-sticky read of the same elapsed-time ceiling ShouldStop() enforces: it neither sets nor
+		// reads hitTimeBudget, so work that must outlive a tripped ShouldStop() can still bound itself.
+		const double ceilingMs = useTimeBudget ? timeBudgetMs : kHardPassCeilingMs;
+		return ElapsedMilliseconds(startedAt) >= ceilingMs;
+	}
+
 	bool LootPassBudget::CanProcessCategory(ENUM_FORM_ID formType) const
 	{
 		if (useTimeBudget)
@@ -531,7 +539,8 @@ namespace papyrus_lootman
 		std::uint32_t itemType,
 		const PropertiesSnapshot* props,
 		LootCapacityContext* capacity,
-		LootPassBudget* passBudget)
+		LootPassBudget* passBudget,
+		MatchCache* sharedMatchCache)
 	{
 		if (!src || !dest || src == dest || itemType > all_item)
 		{
@@ -564,8 +573,15 @@ namespace papyrus_lootman
 			return 0;
 		}
 
-		MatchCache matchCache;
-		matchCache.results.reserve(inventoryList->data.size() * 2);
+		// A nearby-loot pass passes its own cache, which already holds the results HasLootableItem
+		// computed for this container. Cache keys are (rule, formID), so they do not depend on the
+		// container and sharing them across containers is safe.
+		MatchCache localMatchCache;
+		if (!sharedMatchCache)
+		{
+			localMatchCache.results.reserve(inventoryList->data.size() * 2);
+		}
+		MatchCache& matchCache = sharedMatchCache ? *sharedMatchCache : localMatchCache;
 		std::vector<BGSMod::Attachment::Mod*> modBuffer;
 		modBuffer.reserve(8);
 		std::vector<InventoryTransferRequest> requests;
@@ -734,17 +750,28 @@ namespace papyrus_lootman
 		}
 
 		std::int32_t movedStacks = 0;
-		// No pass-budget check here: the budget gates *starting* scan work on the next candidate, never
-		// finishing work already collected for this one. The read lock above is released by now, so the
-		// unbounded-work-under-lock hazard the ceiling exists to prevent does not apply, and `requests` is
-		// already bounded by however far the (still budget-limited) collection scan got. Re-checking the
-		// sticky budget here would discard an already-collected, already-eligible request list whenever the
-		// scan itself tripped the ceiling, leaving the container permanently unlooted across repeated passes.
+		// Never consult the sticky ShouldStop() here: the scan above often trips it, and re-checking it
+		// would discard an already-collected, already-eligible request list, leaving the container
+		// permanently unlooted across repeated passes. Each applied request still costs four item-count
+		// reads and a move, so a container with hundreds of eligible stacks could overrun the pass
+		// ceiling by far. Keep applying until kMinApplyStacks stacks have actually moved, so every pass
+		// makes progress on this container, then stop once the non-sticky IsPastCeiling() reports the
+		// pass ceiling exceeded. Only successful moves count toward that minimum: a prefix of requests
+		// that capacity rejects or that fail to move must not use it up, or the same prefix would block
+		// every later stack on every pass. Whatever is left is found again by the next pass's scan.
+		// Stopping between requests leaves no stale stack index behind: an item's stacks are queued
+		// highest index first, so a move that empties a stack only shifts stacks after it, which were
+		// already applied, and a request that is not applied is simply dropped rather than replayed later.
+		constexpr std::int32_t kMinApplyStacks = 16;
 		for (const auto& request : requests)
 		{
 			if (!request.object || request.count <= 0)
 			{
 				continue;
+			}
+			if (passBudget && movedStacks >= kMinApplyStacks && passBudget->IsPastCeiling())
+			{
+				break;
 			}
 
 			float acceptedWeight = 0.0F;

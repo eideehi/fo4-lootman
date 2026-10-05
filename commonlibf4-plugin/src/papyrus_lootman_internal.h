@@ -155,6 +155,7 @@ namespace papyrus_lootman
 
 		static LootPassBudget Capture();
 		bool ShouldStop();
+		bool IsPastCeiling() const;
 		bool CanProcessCategory(RE::ENUM_FORM_ID formType) const;
 		void MarkProcessed(RE::ENUM_FORM_ID formType);
 	};
@@ -429,6 +430,15 @@ namespace papyrus_lootman
 		std::optional<std::uint32_t> stackIndex,
 		RE::BSTSmartPointer<RE::ExtraDataList> extra);
 	bool IsReferenceLockedForLooting(RE::TESObjectREFR* ref);
+	// False when no amount of bobby pins would let TryUnlockContainerForLooting open ref right now.
+	bool IsLockOpenableForLooting(
+		RE::TESObjectREFR* ref,
+		RE::TESObjectREFR* playerRef,
+		RE::BGSPerk* locksmith01,
+		RE::BGSPerk* locksmith02,
+		RE::BGSPerk* locksmith03,
+		RE::BGSPerk* locksmith04,
+		bool unlockLockedContainer);
 	bool TryUnlockContainerForLooting(
 		RE::TESObjectREFR* ref,
 		RE::TESObjectREFR* playerRef,
@@ -513,7 +523,8 @@ namespace papyrus_lootman
 		std::uint32_t itemType,
 		const PropertiesSnapshot* props = nullptr,
 		LootCapacityContext* capacity = nullptr,
-		LootPassBudget* passBudget = nullptr);
+		LootPassBudget* passBudget = nullptr,
+		MatchCache* matchCache = nullptr);
 	bool TryLockObject(RE::TESObjectREFR* obj);
 	void UnlockObject(std::uint32_t formId);
 	bool IsRecentlyLootedWorldRef(const RE::TESObjectREFR* ref);

@@ -62,15 +62,22 @@ namespace papyrus_lootman
 
 	// ---- Cell collection ----
 
+	// Side length of an exterior cell in world units.
+	inline constexpr float kExteriorCellSize = 4096.0F;
+	// Slack added to the looting range before an exterior grid cell is culled: a reference can sit
+	// slightly outside the XY bounds of the cell it belongs to.
+	inline constexpr float kExteriorCellCullMargin = 2048.0F;
+
 	template <typename FilterFn>
 	void CollectFromCells(
 		TESObjectREFR* actorRef,
 		const NiPoint3& origin,
-		float maxDistanceSq,
+		float maxDistance,
 		bool notLootingFromSettlement,
 		FilterFn&& filter,
 		std::vector<ObjectEntry>& buffer)
 	{
+		const auto maxDistanceSq = maxDistance * maxDistance;
 		auto collect = [&](TESObjectCELL* cell)
 		{
 			if (!cell) return;
@@ -142,6 +149,29 @@ namespace papyrus_lootman
 			auto* tes = TES::GetSingleton();
 			auto* gridCells = tes ? tes->gridCells : nullptr;
 			bool collectedAnyCell = false;
+			const auto cullDistance = maxDistance + kExteriorCellCullMargin;
+			const auto cullDistanceSq = cullDistance * cullDistance;
+			// The loaded grid spans several cells in each direction while the looting range usually
+			// reaches only a few of them, so skip a grid cell whose XY rectangle lies wholly beyond the
+			// range instead of snapshotting all of its references. The actor's own cell, and a cell
+			// without exterior coordinates, are always collected.
+			auto isOutOfRange = [&](TESObjectCELL* cell)
+			{
+				if (cell == parentCell)
+				{
+					return false;
+				}
+				auto* coords = cell->GetCoordinates();
+				if (!coords)
+				{
+					return false;
+				}
+				const auto minX = static_cast<float>(coords->cellX) * kExteriorCellSize;
+				const auto minY = static_cast<float>(coords->cellY) * kExteriorCellSize;
+				const auto dx = std::max({ minX - origin.x, 0.0F, origin.x - (minX + kExteriorCellSize) });
+				const auto dy = std::max({ minY - origin.y, 0.0F, origin.y - (minY + kExteriorCellSize) });
+				return dx * dx + dy * dy > cullDistanceSq;
+			};
 
 			if (gridCells && gridCells->dimension > 0)
 			{
@@ -154,8 +184,12 @@ namespace papyrus_lootman
 						auto* loadedCell = gridCell ? gridCell->cell : nullptr;
 						if (!loadedCell) continue;
 
-						collect(loadedCell);
+						// Count a culled cell as collected too, so the parent-cell fallback below
+						// still runs only when the grid had no loaded cell at all.
 						collectedAnyCell = true;
+						if (isOutOfRange(loadedCell)) continue;
+
+						collect(loadedCell);
 					}
 				}
 			}
@@ -192,7 +226,6 @@ namespace papyrus_lootman
 		auto origin = ref->GetPosition();
 		auto lootingRange = std::clamp(properties::GetFloat(properties::looting_range), 0.0f, 200.0f);
 		auto maxDistance = lootingRange * 100.0f;
-		auto maxDistanceSq = maxDistance * maxDistance;
 		auto notLootingFromSettlement = propsSnapshot.notLootingFromSettlement;
 		auto maxItemsRaw = properties::GetInt(properties::max_items_processed_per_thread);
 		auto maxItemsClamped = std::clamp(
@@ -209,7 +242,7 @@ namespace papyrus_lootman
 		auto matchType = static_cast<ENUM_FORM_ID>(formType);
 		std::vector<ObjectEntry> buffer;
 		buffer.reserve(1024);
-		CollectFromCells(ref, origin, maxDistanceSq, notLootingFromSettlement,
+		CollectFromCells(ref, origin, maxDistance, notLootingFromSettlement,
 			[matchType](ENUM_FORM_ID ft)
 			{
 				return IsFormTypeMatch(ft, matchType);
@@ -534,13 +567,18 @@ namespace papyrus_lootman
 		{
 			return result;
 		}
+		// The script's IsLootingSafe() ran on the VM thread before this call was queued to the main
+		// thread; a menu or VATS playback can have started in between, so check it again here.
+		if (!IsLootingSafe({}))
+		{
+			return result;
+		}
 
 		EnsureItemTypeCache();
 		auto propsSnapshot = PropertiesSnapshot::Capture();
 		auto origin = player->GetPosition();
 		auto lootingRange = std::clamp(properties::GetFloat(properties::looting_range), 0.0F, 200.0F);
 		auto maxDistance = lootingRange * 100.0F;
-		auto maxDistanceSq = maxDistance * maxDistance;
 		if (maxDistance < 1.0F)
 		{
 			return result;
@@ -551,7 +589,7 @@ namespace papyrus_lootman
 		CollectFromCells(
 			player,
 			origin,
-			maxDistanceSq,
+			maxDistance,
 			propsSnapshot.notLootingFromSettlement,
 			[enabledFormTypeMask](ENUM_FORM_ID formType)
 			{
@@ -630,6 +668,28 @@ namespace papyrus_lootman
 				// costs neither a gate nor a budget slot.
 				activationPolicy = GetActivationPolicy(baseForm);
 				if (IsActivationHeld(ref, activationPolicy))
+				{
+					continue;
+				}
+			}
+			else if (actualFormType == ENUM_FORM_ID::kCONT)
+			{
+				// A locked container LootMan cannot open no matter how many bobby pins it has
+				// (unlocking off, a broken lock, a key-only lock, or a level above the player's
+				// Locksmith rank) would otherwise pay for a full inventory scan and then a pass
+				// budget slot every pass, so the nearest few of them starve every other
+				// container. Skip it ahead of the validity gates and markProcessed. A lock that
+				// fails only for lack of pins still takes the regular path below, since pins can
+				// be picked up between passes.
+				if (IsReferenceLockedForLooting(ref) &&
+				    !IsLockOpenableForLooting(
+						ref,
+						player,
+						locksmith01,
+						locksmith02,
+						locksmith03,
+						locksmith04,
+						unlockLockedContainer))
 				{
 					continue;
 				}
@@ -751,7 +811,8 @@ namespace papyrus_lootman
 					itemType,
 					&propsSnapshot,
 					&capacity,
-					&budget);
+					&budget,
+					&matchCache);
 				successful = movedStacks > 0;
 				if (successful && playContainerAnimation && activator && IsContainerAnimationCandidate(ref))
 				{
@@ -766,7 +827,8 @@ namespace papyrus_lootman
 					itemType,
 					&propsSnapshot,
 					&capacity,
-					&budget);
+					&budget,
+					&matchCache);
 				successful = movedStacks > 0;
 				if (successful && playPickupSound)
 				{

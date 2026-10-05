@@ -87,6 +87,43 @@ namespace papyrus_lootman
 		return consumeCount;
 	}
 
+	// The part of the unlock decision that does not depend on how many bobby pins are on hand:
+	// returns the pins the unlock costs, or -1 when LootMan cannot open the lock at all right now
+	// (unlocking disabled, no lock, a broken lock, or a lock level the player's Locksmith rank does
+	// not cover). Both pin sources in TryUnlockContainerForLooting use the player's perks, so the
+	// answer is the same whichever source would pay.
+	std::int32_t GetUnlockBobbyPinCost(
+		TESObjectREFR* ref,
+		Actor* player,
+		BGSPerk* locksmith01,
+		BGSPerk* locksmith02,
+		BGSPerk* locksmith03,
+		BGSPerk* locksmith04,
+		bool unlockLockedContainer,
+		REFR_LOCK*& outLock)
+	{
+		outLock = nullptr;
+		if (!ref || !unlockLockedContainer)
+		{
+			return -1;
+		}
+
+		auto* lock = ref->GetLock();
+		if (!lock || lock->IsBroken())
+		{
+			return -1;
+		}
+
+		outLock = lock;
+		return GetRequiredBobbyPinCount(
+			lock->GetLockLevel(ref),
+			player,
+			locksmith01,
+			locksmith02,
+			locksmith03,
+			locksmith04);
+	}
+
 	bool TryUnlockContainerWithPins(
 		TESObjectREFR* ref,
 		TESObjectREFR* bobbyPinContainerRef,
@@ -98,25 +135,16 @@ namespace papyrus_lootman
 		BGSPerk* locksmith04,
 		bool unlockLockedContainer)
 	{
-		if (!ref || !unlockLockedContainer)
-		{
-			return false;
-		}
-
-		auto* lock = ref->GetLock();
-		if (!lock || lock->IsBroken())
-		{
-			return false;
-		}
-
-		const auto lockLevel = lock->GetLockLevel(ref);
-		const auto consumeCount = GetRequiredBobbyPinCount(
-			lockLevel,
+		REFR_LOCK* lock = nullptr;
+		const auto consumeCount = GetUnlockBobbyPinCost(
+			ref,
 			player,
 			locksmith01,
 			locksmith02,
 			locksmith03,
-			locksmith04);
+			locksmith04,
+			unlockLockedContainer,
+			lock);
 		if (consumeCount < 0)
 		{
 			return false;
@@ -138,6 +166,28 @@ namespace papyrus_lootman
 		}
 
 		return TrySetReferenceUnlockedSafe(ref, lock);
+	}
+
+	bool IsLockOpenableForLooting(
+		TESObjectREFR* ref,
+		TESObjectREFR* playerRef,
+		BGSPerk* locksmith01,
+		BGSPerk* locksmith02,
+		BGSPerk* locksmith03,
+		BGSPerk* locksmith04,
+		bool unlockLockedContainer)
+	{
+		auto* player = playerRef ? playerRef->As<Actor>() : nullptr;
+		REFR_LOCK* lock = nullptr;
+		return GetUnlockBobbyPinCost(
+			ref,
+			player,
+			locksmith01,
+			locksmith02,
+			locksmith03,
+			locksmith04,
+			unlockLockedContainer,
+			lock) >= 0;
 	}
 
 	bool TryUnlockContainerForLooting(
