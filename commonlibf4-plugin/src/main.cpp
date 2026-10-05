@@ -57,7 +57,6 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
 
 	log_settings::Initialize();
 	REX::INFO("source=native component=plugin event=loading_started");
-	papyrus_lootman::InstallInventoryRebuildHooks();
 
 	if (!injection_data::Initialize())
 	{
@@ -80,6 +79,9 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
 		REX::ERROR("source=native component=plugin event=load_failed reason=papyrus_registration_failed");
 		return false;
 	}
+
+	// Install hooks last so a failed load never leaves engine call sites patched into a DLL that F4SE may unload.
+	papyrus_lootman::InstallInventoryRebuildHooks();
 
 	REX::INFO("source=native component=plugin event=loaded");
 	return true;
