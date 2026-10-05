@@ -42,9 +42,9 @@ namespace papyrus_lootman
 		if (!form || !kw) return false;
 
 		auto keywordForm = form->As<BGSKeywordForm>();
-		if (keywordForm && keywordForm->HasKeyword(kw, data))
+		if (keywordForm)
 		{
-			return true;
+			return keywordForm->HasKeyword(kw, data);
 		}
 
 		auto keywordBase = form->As<IKeywordFormBase>();
