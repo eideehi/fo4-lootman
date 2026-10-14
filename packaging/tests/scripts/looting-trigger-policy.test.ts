@@ -22,6 +22,16 @@ function extractPapyrusEvent(source: string, name: string): string {
 	return match![1]!;
 }
 
+function evaluatePapyrusPropertyCondition(source: string, state: Record<string, boolean>): boolean {
+	const match = /^\s*If \(([^\n]+)\)/m.exec(source);
+	expect(match, "missing Papyrus If condition").not.toBeNull();
+	const expression = match![1]!.replace(/properties\.(\w+)/g, (_property, name: string) => {
+		expect(Object.hasOwn(state, name), `unexpected property ${name}`).toBe(true);
+		return `state.${name}`;
+	});
+	return Function("state", `return (${expression});`)(state) as boolean;
+}
+
 function extractCppStruct(source: string, name: string): string {
 	const match = new RegExp(`struct\\s+${name}\\s*\\{([\\s\\S]*?)\\n\\s*\\};`).exec(source);
 	expect(match, `missing C++ struct ${name}`).not.toBeNull();
@@ -71,7 +81,9 @@ describe("looting trigger policy", () => {
 		expect(systemScript).toContain("Function Looting(bool force = false)");
 		expect(looting).toContain("If (!force && !properties.EnableLootMan)");
 		expect(looting).not.toContain("If (!properties.EnableLootMan)");
-		expect(looting).toContain("If (properties.IsOverweight && properties.EnableCarryWeightLimit)");
+		expect(looting).toContain(
+			"If (properties.IsOverweight && properties.EnableCarryWeightLimit && !properties.LootIsDeliverToPlayer)",
+		);
 		expect(looting).toContain("If (properties.IsInSettlement && !properties.EnableLootingInSettlement)");
 		expect(looting).toContain("If (!LTMN2:Utils.IsLootingSafe())");
 		expect(looting).toContain("LTMN2:LootMan.LootNearbyEnabledReferences");
@@ -79,6 +91,28 @@ describe("looting trigger policy", () => {
 		const timer = extractPapyrusEvent(systemScript, "OnTimer");
 		expect(timer).toContain("Looting()");
 		expect(timer).not.toContain("Looting(true)");
+	});
+
+	it("applies the overweight gate only while tracking workshop delivery", () => {
+		const update = extractPapyrusFunction(systemScript, "Update");
+		const updateGate = update.slice(update.indexOf("If (properties.EnableCarryWeightLimit"));
+		const looting = extractPapyrusFunction(systemScript, "Looting");
+		const lootingGate = looting.slice(looting.indexOf("If (properties.IsOverweight"));
+
+		for (const { state, tracksWorkshopWeight, blocksLooting } of [
+			{ state: { EnableCarryWeightLimit: false, LootIsDeliverToPlayer: false, IsOverweight: false }, tracksWorkshopWeight: false, blocksLooting: false },
+			{ state: { EnableCarryWeightLimit: false, LootIsDeliverToPlayer: false, IsOverweight: true }, tracksWorkshopWeight: false, blocksLooting: false },
+			{ state: { EnableCarryWeightLimit: false, LootIsDeliverToPlayer: true, IsOverweight: false }, tracksWorkshopWeight: false, blocksLooting: false },
+			{ state: { EnableCarryWeightLimit: false, LootIsDeliverToPlayer: true, IsOverweight: true }, tracksWorkshopWeight: false, blocksLooting: false },
+			{ state: { EnableCarryWeightLimit: true, LootIsDeliverToPlayer: false, IsOverweight: false }, tracksWorkshopWeight: true, blocksLooting: false },
+			{ state: { EnableCarryWeightLimit: true, LootIsDeliverToPlayer: false, IsOverweight: true }, tracksWorkshopWeight: true, blocksLooting: true },
+			{ state: { EnableCarryWeightLimit: true, LootIsDeliverToPlayer: true, IsOverweight: false }, tracksWorkshopWeight: false, blocksLooting: false },
+			{ state: { EnableCarryWeightLimit: true, LootIsDeliverToPlayer: true, IsOverweight: true }, tracksWorkshopWeight: false, blocksLooting: false },
+		]) {
+			expect(evaluatePapyrusPropertyCondition(updateGate, state)).toBe(tracksWorkshopWeight);
+			expect(evaluatePapyrusPropertyCondition(lootingGate, state)).toBe(blocksLooting);
+		}
+		expect(update).toContain("ElseIf (properties.IsOverweight)");
 	});
 
 	it("wires the nearby object diagnostics hotkey to native debug logging", () => {

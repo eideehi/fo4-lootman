@@ -766,7 +766,7 @@ Function Update()
 
     DeliverLootManInventory()
 
-    If (properties.EnableCarryWeightLimit)
+    If (properties.EnableCarryWeightLimit && !properties.LootIsDeliverToPlayer)
         bool wasOverweight = properties.IsOverweight
         float workshopWeight = properties.LootManWorkshopRef.GetInventoryWeight()
         bool overweight = workshopWeight > properties.CarryWeight
@@ -846,7 +846,7 @@ Function Looting(bool force = false)
     If (!force && properties.PauseLootingInWorkshopMode && UI.IsMenuOpen("WorkshopMenu"))
         Return
     EndIf
-    If (properties.IsOverweight && properties.EnableCarryWeightLimit)
+    If (properties.IsOverweight && properties.EnableCarryWeightLimit && !properties.LootIsDeliverToPlayer)
         Return
     EndIf
     If (properties.IsInSettlement && !properties.EnableLootingInSettlement)

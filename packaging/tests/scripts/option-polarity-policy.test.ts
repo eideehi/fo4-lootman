@@ -185,7 +185,9 @@ describe("option polarity policy", () => {
 		expect(nativeIndex, "missing the native loot pass call").toBeGreaterThanOrEqual(0);
 		expect(gateIndex, "pause gate must follow the EnableLootMan gate").toBeGreaterThan(enableIndex);
 		expect(gateIndex, "pause gate must precede the native loot pass").toBeLessThan(nativeIndex);
-		const overweightIndex = looting.indexOf("If (properties.IsOverweight && properties.EnableCarryWeightLimit)");
+		const overweightIndex = looting.indexOf(
+			"If (properties.IsOverweight && properties.EnableCarryWeightLimit && !properties.LootIsDeliverToPlayer)",
+		);
 		expect(overweightIndex, "missing the overweight gate").toBeGreaterThanOrEqual(0);
 		expect(gateIndex, "pause gate must sit directly after the EnableLootMan gate, before the overweight gate").toBeLessThan(overweightIndex);
 
@@ -197,11 +199,13 @@ describe("option polarity policy", () => {
 
 	it("reads the positively named options at every Papyrus gate", () => {
 		const looting = extractPapyrusFunction(systemScript, "Looting");
-		expect(looting).toContain("If (properties.IsOverweight && properties.EnableCarryWeightLimit)");
+		expect(looting).toContain(
+			"If (properties.IsOverweight && properties.EnableCarryWeightLimit && !properties.LootIsDeliverToPlayer)",
+		);
 		expect(looting).toContain("If (properties.IsInSettlement && !properties.EnableLootingInSettlement)");
 
 		const update = extractPapyrusFunction(systemScript, "Update");
-		expect(update).toContain("If (properties.EnableCarryWeightLimit)");
+		expect(update).toContain("If (properties.EnableCarryWeightLimit && !properties.LootIsDeliverToPlayer)");
 		// The clearing branch must survive the flip or IsOverweight can stick true.
 		expect(update).toContain("ElseIf (properties.IsOverweight)");
 
