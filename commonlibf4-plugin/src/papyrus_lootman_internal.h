@@ -529,6 +529,10 @@ namespace papyrus_lootman
 	void UnlockObject(std::uint32_t formId);
 	bool IsRecentlyLootedWorldRef(const RE::TESObjectREFR* ref);
 	bool TryMarkRecentlyLootedWorldRef(RE::TESObjectREFR* ref);
+	// A short retry hold lets later passes bypass an inventory scan interrupted by
+	// the shared time ceiling. Queries never extend the hold.
+	bool IsInventoryScanHeld(const RE::TESObjectREFR* ref);
+	void RecordInventoryScanHold(const RE::TESObjectREFR* ref);
 	// Bounded activation-attempt accounting for activation refs (ACTI/FLOR), keyed per
 	// reference and scaled by the policy above.
 	//

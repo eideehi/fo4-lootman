@@ -18,6 +18,7 @@ namespace papyrus_lootman
 	// on its own), and sharing a lock would tie the activation bookkeeping to the
 	// world-pickup finalize path it has nothing to do with.
 	std::mutex activationAttemptLock;
+	std::mutex inventoryScanHoldLock;
 
 	struct LockedObjectEntry
 	{
@@ -46,10 +47,16 @@ namespace papyrus_lootman
 		std::uint32_t backoffLevel = 0;
 		Clock::time_point updatedAt{};
 	};
+	struct InventoryScanHoldEntry
+	{
+		TESFormID formID = 0;
+		Clock::time_point expiresAt{};
+	};
 
 	std::unordered_map<std::uint32_t, LockedObjectEntry> lockedObjects;
 	std::unordered_map<std::uint64_t, RecentlyLootedWorldRefEntry> recentlyLootedWorldRefs;
 	std::unordered_map<std::uint64_t, ActivationAttemptEntry> activationAttempts;
+	std::unordered_map<std::uint64_t, InventoryScanHoldEntry> inventoryScanHolds;
 	Clock::time_point lastLockedObjectCleanupAt{};
 	Clock::time_point lastActivationAttemptCleanupAt{};
 	// Cleanup resume cursor: an unordered_map has no ordered traversal, so the pass
@@ -125,6 +132,10 @@ namespace papyrus_lootman
 	// retires: past this many entries the least recently updated one is evicted to make
 	// room, which costs one pass over at most this many elements and only while full.
 	inline constexpr std::size_t kActivationAttemptMaxEntries = 512;
+	// Longer than the maximum 10s pass interval, so the next automatic pass can
+	// reach references behind one repeatedly interrupted inventory scan.
+	inline constexpr auto kInventoryScanHold = std::chrono::seconds(15);
+	inline constexpr std::size_t kInventoryScanHoldMaxEntries = 512;
 
 	std::uint32_t GetActivationAttemptLimit(ActivationPolicy policy)
 	{
@@ -493,6 +504,62 @@ namespace papyrus_lootman
 		return true;
 	}
 
+	bool IsInventoryScanHeld(const TESObjectREFR* ref)
+	{
+		const auto key = GetRecentlyLootedWorldRefKey(ref);
+		if (key == 0)
+		{
+			return false;
+		}
+		// Snapshot engine-owned identity before the lock: an SEH unwind under
+		// /EHsc would otherwise leave this mutex held.
+		const auto formId = ref->formID;
+		const auto now = Clock::now();
+		std::lock_guard<std::mutex> guard(inventoryScanHoldLock);
+		const auto& holds = inventoryScanHolds;
+		const auto it = holds.find(key);
+		return it != holds.end() && it->second.formID == formId && now < it->second.expiresAt;
+	}
+
+	void RecordInventoryScanHold(const TESObjectREFR* ref)
+	{
+		const auto key = GetRecentlyLootedWorldRefKey(ref);
+		if (key == 0)
+		{
+			return;
+		}
+		const auto formId = ref->formID;
+		const auto now = Clock::now();
+		std::lock_guard<std::mutex> guard(inventoryScanHoldLock);
+		// Trips are infrequent, and the hard entry cap bounds both this expired
+		// sweep and the oldest-expiry eviction below to at most 512 entries.
+		for (auto it = inventoryScanHolds.begin(); it != inventoryScanHolds.end();)
+		{
+			if (now >= it->second.expiresAt)
+			{
+				it = inventoryScanHolds.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
+		if (inventoryScanHolds.find(key) == inventoryScanHolds.end() &&
+			inventoryScanHolds.size() >= kInventoryScanHoldMaxEntries)
+		{
+			auto oldest = inventoryScanHolds.begin();
+			for (auto it = inventoryScanHolds.begin(); it != inventoryScanHolds.end(); ++it)
+			{
+				if (it->second.expiresAt < oldest->second.expiresAt)
+				{
+					oldest = it;
+				}
+			}
+			inventoryScanHolds.erase(oldest);
+		}
+		inventoryScanHolds.insert_or_assign(key, InventoryScanHoldEntry{ formId, now + kInventoryScanHold });
+	}
+
 	// Caller must hold objectsLock. Returns the number of stale locks evicted (0 when the interval gate skips
 	// this pass) so the caller can emit the diagnostic outside the lock.
 	std::size_t CleanupStaleLockedObjectsLocked(const Clock::time_point& now)
@@ -588,6 +655,10 @@ namespace papyrus_lootman
 			activationAttempts.clear();
 			lastActivationAttemptCleanupAt = {};
 			activationAttemptCleanupBucket = 0;
+		}
+		{
+			std::lock_guard<std::mutex> guard(inventoryScanHoldLock);
+			inventoryScanHolds.clear();
 		}
 		ClearWorkshopRuntimeState("preload");
 	}

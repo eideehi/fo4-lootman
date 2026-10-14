@@ -20,6 +20,68 @@ function code(source: string): string {
 }
 
 describe("native transfer safety policy", () => {
+	it("bypasses held inventories before gates and records time trips on precheck and transfer", () => {
+		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_nearby_looting.cpp");
+		const body = source.slice(source.indexOf("std::vector<std::int32_t> LootNearbyEnabledReferences("));
+		const inventoryTypes = "(actualFormType == ENUM_FORM_ID::kCONT || actualFormType == ENUM_FORM_ID::kNPC_)";
+		expect(code(body)).toContain(`if (${inventoryTypes} && IsInventoryScanHeld(ref)) { continue; }`);
+		expect(body.indexOf("IsInventoryScanHeld(ref)")).toBeLessThan(body.indexOf("TryIsValidFormSafe("));
+		const precheck = body.slice(body.indexOf("if (!gotLootableObject || !lootableObject)"), body.indexOf("if (!TryLockObject(ref))"));
+		expect(code(precheck)).toContain(
+			`if (!gotLootableObject || !lootableObject) { if (${inventoryTypes} && budget.hitTimeBudget) { RecordInventoryScanHold(ref); } continue; }`,
+		);
+		const transferHold = body.slice(body.lastIndexOf(`if (${inventoryTypes}`), body.lastIndexOf("markProcessed();"));
+		expect(code(transferHold)).toBe(`if (${inventoryTypes} && budget.hitTimeBudget) { RecordInventoryScanHold(ref); }`);
+		expect(body.lastIndexOf("RecordInventoryScanHold(ref)")).toBeGreaterThan(body.lastIndexOf("TransferLootableInventoryItemsImpl("));
+		expect(body.match(/RecordInventoryScanHold\(ref\)/g)).toHaveLength(2);
+		expect(code(body)).not.toMatch(/budget\.hit(?:TimeBudget|ObjectLimit)\s*=\s*false/);
+	});
+
+	it("keeps inventory scan hold queries pure, identity-aware, and finite", () => {
+		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_state.cpp");
+		const query = code(source.slice(source.indexOf("bool IsInventoryScanHeld("), source.indexOf("void RecordInventoryScanHold(")));
+		expect(query).toContain("const auto& holds = inventoryScanHolds;");
+		expect(query).toContain("return it != holds.end() && it->second.formID == formId && now < it->second.expiresAt;");
+		expect(query.match(/inventoryScanHolds/g)).toHaveLength(1);
+		expect(query).not.toMatch(/(?:\.|->)[A-Za-z_][A-Za-z0-9_]*\s*=[^=]/);
+		const record = code(source.slice(source.indexOf("void RecordInventoryScanHold("), source.indexOf("std::size_t CleanupStaleLockedObjectsLocked(")));
+		for (const method of [query, record]) {
+			expect(method.indexOf("GetRecentlyLootedWorldRefKey(ref)")).toBeLessThan(method.indexOf("std::lock_guard"));
+			expect(method.indexOf("const auto formId = ref->formID;")).toBeLessThan(method.indexOf("std::lock_guard"));
+		}
+		expect(source).toContain("kInventoryScanHold = std::chrono::seconds(15);");
+		expect(record).toContain("inventoryScanHolds.insert_or_assign(key, InventoryScanHoldEntry{ formId, now + kInventoryScanHold });");
+	});
+
+	it("bounds inventory scan hold storage and clears it with transient state", () => {
+		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_state.cpp");
+		const record = code(source.slice(source.indexOf("void RecordInventoryScanHold("), source.indexOf("std::size_t CleanupStaleLockedObjectsLocked(")));
+		expect(record).toContain("if (now >= it->second.expiresAt) { it = inventoryScanHolds.erase(it); }");
+		expect(record).toContain("if (inventoryScanHolds.find(key) == inventoryScanHolds.end() && inventoryScanHolds.size() >= kInventoryScanHoldMaxEntries)");
+		expect(record).toContain("if (it->second.expiresAt < oldest->second.expiresAt) { oldest = it; }");
+		expect(record.indexOf("inventoryScanHolds.erase(oldest);")).toBeLessThan(record.indexOf("inventoryScanHolds.insert_or_assign("));
+		expect(source).toContain("kInventoryScanHoldMaxEntries = 512;");
+		const entry = code(source.slice(source.indexOf("struct InventoryScanHoldEntry"), source.indexOf("std::unordered_map<std::uint32_t, LockedObjectEntry>")));
+		expect(entry).toBe("struct InventoryScanHoldEntry { TESFormID formID = 0; Clock::time_point expiresAt{}; };");
+		const reset = code(source.slice(source.indexOf("void ResetTransientState()")));
+		expect(reset).toContain("std::lock_guard<std::mutex> guard(inventoryScanHoldLock); inventoryScanHolds.clear();");
+	});
+
+	it("preserves sticky pass ceilings and productive partial-transfer application", () => {
+		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_inventory_transfer.cpp");
+		const stop = code(source.slice(source.indexOf("bool LootPassBudget::ShouldStop()"), source.indexOf("bool LootPassBudget::IsPastCeiling()")));
+		expect(stop).toContain("if (hitObjectLimit || hitTimeBudget) { return true; }");
+		expect(stop).toContain("processedObjects >= hardMaxObjects || (!useTimeBudget && processedObjects >= maxObjects)");
+		expect(stop).toContain("useTimeBudget ? timeBudgetMs : kHardPassCeilingMs");
+		expect(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_internal.h")).toContain("kHardPassCeilingMs = 50.0;");
+		const transfer = source.slice(source.indexOf("std::int32_t TransferLootableInventoryItemsImpl("));
+		const apply = code(transfer.slice(transfer.indexOf("std::int32_t movedStacks = 0;")));
+		expect(apply).toContain("constexpr std::int32_t kMinApplyStacks = 16;");
+		expect(apply).toContain("if (passBudget && movedStacks >= kMinApplyStacks && passBudget->IsPastCeiling()) { break; }");
+		expect(apply).not.toContain("ShouldStop()");
+		expect(transfer).toContain("for (auto it = itemRequests.rbegin(); it != itemRequests.rend(); ++it)");
+	});
+
 	it("keeps the reusable runtime probe facility gated off by default", () => {
 		const probeSource = readWorkspaceFile("commonlibf4-plugin/src/runtime_probe.cpp");
 		const logSettingsSource = readWorkspaceFile("commonlibf4-plugin/src/log_settings.cpp");

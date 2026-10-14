@@ -653,6 +653,11 @@ namespace papyrus_lootman
 			{
 				continue;
 			}
+			if ((actualFormType == ENUM_FORM_ID::kCONT || actualFormType == ENUM_FORM_ID::kNPC_) &&
+				IsInventoryScanHeld(ref))
+			{
+				continue;
+			}
 			if (UsesWorldReferenceTransfer(actualFormType) && IsRecentlyLootedWorldRef(ref))
 			{
 				continue;
@@ -740,6 +745,14 @@ namespace papyrus_lootman
 				&budget);
 			if (!gotLootableObject || !lootableObject)
 			{
+				// The loop-top check admitted this candidate with a live budget.
+				// A time trip here interrupted its inventory precheck. The clock is
+				// shared with earlier work, so this is a retry hold, not a cost verdict.
+				if ((actualFormType == ENUM_FORM_ID::kCONT || actualFormType == ENUM_FORM_ID::kNPC_) &&
+					budget.hitTimeBudget)
+				{
+					RecordInventoryScanHold(ref);
+				}
 				continue;
 			}
 
@@ -894,6 +907,15 @@ namespace papyrus_lootman
 				successful = IsDeferredActivationAmmoCandidate(ref, baseForm)
 					? TryLootDeferredActivationAmmoReference(ref, dest, player, playPickupSound, &capacity)
 					: TryLootWorldReference(ref, dest, player, playPickupSound, &capacity);
+			}
+
+			// The transfer still applies its collected requests after a scan trip.
+			// Hold even a productive partial transfer so the next pass can reach
+			// farther loot before returning to this inventory's remaining stacks.
+			if ((actualFormType == ENUM_FORM_ID::kCONT || actualFormType == ENUM_FORM_ID::kNPC_) &&
+				budget.hitTimeBudget)
+			{
+				RecordInventoryScanHold(ref);
 			}
 
 			// Charge the pass budget only after the transfer attempt. Marking before
