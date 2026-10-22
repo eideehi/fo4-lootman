@@ -42,20 +42,11 @@ namespace papyrus_lootman
 
 	void MergeComponentData(
 		std::unordered_map<BGSComponent*, std::uint32_t>& target,
-		const std::unordered_map<BGSComponent*, std::uint32_t>& source,
-		std::uint32_t multiplier = 1)
+		const std::unordered_map<BGSComponent*, std::uint32_t>& source)
 	{
-		if (multiplier == 0)
-		{
-			return;
-		}
-
 		for (const auto& [component, count] : source)
 		{
-			AddRawComponentCount(
-				target,
-				component,
-				static_cast<std::uint64_t>(count) * static_cast<std::uint64_t>(multiplier));
+			AddRawComponentCount(target, component, count);
 		}
 	}
 
@@ -168,6 +159,10 @@ namespace papyrus_lootman
 		std::int32_t count = 0;
 		std::optional<std::uint32_t> stackIndex;
 		bool isMisc = false;
+		// Raw components of one item from this stack. The yield is rounded per item and
+		// only then multiplied by count, so it does not depend on how many identical
+		// items happen to share a stack (as when items were scrapped one at a time
+		// before the native port).
 		std::unordered_map<BGSComponent*, std::uint32_t> componentData;
 	};
 
@@ -368,11 +363,11 @@ namespace papyrus_lootman
 							continue;
 						}
 
+						// Per item; ApplyScrapInventoryItems multiplies by the scrapped count.
 						AddRawComponentCount(
 							componentData,
 							component,
-							static_cast<std::uint64_t>(componentValue.i) *
-								static_cast<std::uint64_t>(scrapCount));
+							static_cast<std::uint64_t>(componentValue.i));
 					}
 
 					if (!componentData.empty())
@@ -442,19 +437,16 @@ namespace papyrus_lootman
 					continue;
 				}
 
+				// One item's base recipe plus this stack's mods. Halving, the scrap scalar,
+				// the single-component minimum and truncation must apply per item, so the
+				// scrapped count is multiplied in only after rounding.
 				componentData.clear();
-				MergeComponentData(
-					componentData,
-					baseComponentData,
-					static_cast<std::uint32_t>(scrapCount));
+				MergeComponentData(componentData, baseComponentData);
 
 				modComponentData.clear();
 				if (TryExtractModComponentsSafe(modBuffer, modComponentData))
 				{
-					MergeComponentData(
-						componentData,
-						modComponentData,
-						static_cast<std::uint32_t>(scrapCount));
+					MergeComponentData(componentData, modComponentData);
 				}
 				else
 				{
@@ -536,6 +528,9 @@ namespace papyrus_lootman
 
 			std::vector<std::pair<TESObjectMISC*, std::uint32_t>> awards;
 			awards.reserve(entry.componentData.size());
+			// componentData holds one item, so round it first and multiply the rounded
+			// count by the scrapped count. MISC rounding is the identity, which keeps
+			// MISC yields linear in the count.
 			for (const auto& [component, rawCount] : entry.componentData)
 			{
 				const auto adjustedCount = GetAdjustedScrapComponentCount(
@@ -544,7 +539,11 @@ namespace papyrus_lootman
 					entry.isMisc,
 					entry.componentData.size());
 				auto* scrapItem = component ? component->scrapItem : nullptr;
-				AddAwardedComponent(awards, scrapItem, adjustedCount);
+				AddAwardedComponent(
+					awards,
+					scrapItem,
+					SaturatingInventoryCount(
+						static_cast<std::uint64_t>(adjustedCount) * static_cast<std::uint64_t>(entry.count)));
 			}
 
 			if (awards.empty())
