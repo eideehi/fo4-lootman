@@ -597,11 +597,17 @@ Accepted `log.level` values:
   `err`), `critical`, `off`.
 - Integer: `0` through `6`, mapping in the same order as the string list.
 
-The default is `info`. If the file is missing, malformed, or contains an
-unknown value, the native plugin logs a warning and starts the next session at
-`info`; the previous level is not preserved across a bad hand-edit. Use the
-MCM `Native Log Level` dropdown or fix the file value and restart Fallout 4 to
-restore the level you want.
+The default is `info`. If the file is missing, the native plugin creates it
+with default values the next time LootMan starts, at level `info`, without a
+warning. If the file is malformed or contains an unknown value, the native
+plugin logs a warning and starts the next session at `info`; the previous
+level is not preserved across a bad hand-edit. If the file is missing or has
+an unknown value, the MCM `Native Log Level` dropdown writes the level you
+choose back to the file. If the file cannot be parsed as JSON, or its top
+level is not a JSON object, the dropdown changes the level only for the
+current session, and the next start is back at `info` until you fix or
+delete the file by hand. Deleting the file is safe: it is recreated with
+defaults the next time LootMan starts.
 
 `diagnostics.runtimeProbe` is an investigation-only boolean and defaults to
 `false`. It is the on/off switch for temporary native instrumentation that is
