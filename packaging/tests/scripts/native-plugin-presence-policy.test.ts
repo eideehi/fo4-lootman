@@ -648,7 +648,8 @@ describe("native plugin presence policy", () => {
 		expect(missingText).toContain("1.11.240");
 		expect(missingText).toContain("lootman.dll");
 		expect(missingText).toContain("Address Library");
-		expect(missingText).toContain("LootMan.log");
+		expect(missingText).toContain("Documents/My Games/Fallout4/F4SE/lootman.log");
+		expect(missingText).not.toContain("Data/F4SE/Plugins/LootMan.log");
 	});
 
 	it("preflights F4SE.GetPluginVersion through the one required-symbol table", () => {
@@ -684,7 +685,8 @@ describe("native plugin presence policy", () => {
 		expect(systemSection).toContain("Native Plugin");
 		expect(troubleshooting).toContain("Native Plugin");
 		expect(troubleshooting).toContain("1.11.240");
-		expect(troubleshooting).toContain("Data/F4SE/Plugins/LootMan.log");
+		expect(troubleshooting).toContain("Documents/My Games/Fallout4/F4SE/lootman.log");
+		expect(troubleshooting).not.toContain("Data/F4SE/Plugins/LootMan.log");
 
 		// Both surfaces are documented, so a player who saw only one of them can still
 		// recognize what they are looking at.

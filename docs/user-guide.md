@@ -834,14 +834,15 @@ Check MCM first:
   the controls on every page but `System` — LootMan's F4SE plugin is not loaded
   in this session: the ESP, the Papyrus scripts, and MCM itself still work, but
   all looting is native, so nothing is ever picked
-  up and `Data/F4SE/Plugins/LootMan.log` gets no new entries this session. A log
-  file left over from an earlier session that did work can still be on disk, so
-  finding one there does not mean the plugin loaded now. Check that Fallout 4 is
-  runtime `1.11.240`, that `Data/F4SE/Plugins/lootman.dll` is present, and that
-  Address Library for F4SE Plugins ships `version-1-11-240-0.bin`. Reinstalling
-  LootMan does repair a missing or corrupted `lootman.dll`, but it changes
-  nothing while the game runtime or the Address Library version is the mismatch.
-  Fix whichever is wrong and restart Fallout 4.
+  up and `Documents/My Games/Fallout4/F4SE/lootman.log` gets no new entries this
+  session. A log file left over from an earlier session that did work can still
+  be on disk, so finding one there does not mean the plugin loaded now. Check
+  that Fallout 4 is runtime `1.11.240`, that `Data/F4SE/Plugins/lootman.dll` is
+  present, and that Address Library for F4SE Plugins ships
+  `version-1-11-240-0.bin`. Reinstalling LootMan does repair a missing or
+  corrupted `lootman.dll`, but it changes nothing while the game runtime or the
+  Address Library version is the mismatch. Fix whichever is wrong and restart
+  Fallout 4.
 - If no items are looted, check `Enable LootMan`, `Looting Range`,
   `Carry Weight`, `Enable Carry Weight Limit`, `Enable Looting In Settlements`,
   and the Object, Inventory, and Advanced filters on the Looting page.
