@@ -190,7 +190,7 @@ the first save load after the plugin loads.
 | `Play Container Animation` | switch | on / off | Plays the open animation on containers LootMan loots from. |
 | `Looting Range` | slider | 1.0 – 256, step 0.5 (meters) | Distance from the player searched on each looting pass. The native plugin clamps the effective range at 200 meters, so slider values above 200 do not enlarge the search beyond 200 meters in 3.4.0. |
 | `Carry Weight` | slider | 100 – 10000, step 100 (pounds) | LootMan's maximum carry weight. |
-| `Enable Carry Weight Limit` | switch | on / off | When on, LootMan stops looting once its inventory exceeds the `Carry Weight` setting and shows the overweight HUD message. |
+| `Enable Carry Weight Limit` | switch | on / off | When on, LootMan loots an item stack only if the whole stack still fits under the limit: the `Carry Weight` setting with workshop delivery, or the player's own carry capacity with delivery to player. While that limit is already exceeded, nothing is looted, not even weightless items. With workshop delivery LootMan also stops looting and shows the overweight HUD message while the workshop container is already above `Carry Weight`. Activator objects are not looted while this is on. |
 | `Loot Is Deliver To Player` | switch | on / off | When on, looted items are added to the player inventory instead of LootMan's inventory. |
 | `Display Pickup Messages` | switch | on / off | When on, Fallout 4's native pickup messages are shown while LootMan loots items or delivers them to the player. |
 | `Enable Looting In Settlements` | switch | on / off | When on, LootMan also loots objects in settlements and near workshops. |
@@ -527,19 +527,59 @@ LootMan enforces carry weight differently depending on the delivery mode, and
 only while `Enable Carry Weight Limit` is on:
 
 - **Workshop delivery** (`Loot Is Deliver To Player` off, the default mode).
-  LootMan tracks the LootMan workshop container's inventory weight against the
-  `Carry Weight` slider. When the weight exceeds the limit, LootMan stops
-  looting and a throttled overweight HUD message can appear. When the weight
-  drops back below the limit, looting resumes.
-- **Delivery to player** (`Loot Is Deliver To Player` on). Looted items go
-  straight to the player, so the LootMan workshop container stays empty and
-  the `Carry Weight` slider does not gate looting. Instead, the native plugin
-  uses the player character's current carry capacity (the vanilla `CarryWeight`
-  actor value, including any perks, equipment, or mods that change it). When
-  the player is at or over their personal carry capacity, delivery-to-player
-  looting stops silently — the throttled `[LootMan] Maximum carry-weight has
-  been exceeded.` message described above only tracks the workshop container,
-  not the player, so it will not appear in this mode.
+  LootMan adds the LootMan workshop container's inventory weight and the
+  weight already waiting in LootMan's own inventory, and loots an item stack
+  only when the whole stack still fits under the `Carry Weight` slider. A
+  stack that does not fit is left where it is, while lighter items that still
+  fit keep being looted. If the workshop container is already above the limit
+  (for example after you stored items in it or lowered the slider), LootMan
+  stops looting, including the `Execute Looting` hotkey pass, and a throttled
+  overweight HUD message can appear. LootMan rechecks the workshop container
+  about once a second while `Enable LootMan` is on, and looting resumes once
+  its weight is no longer above the limit. While `Enable LootMan` is off this
+  check does not run, so the `Execute Looting` hotkey pass keeps the last
+  overweight state until you turn LootMan back on.
+- **Delivery to player** (`Loot Is Deliver To Player` on). Looted items pass
+  through LootMan's own inventory and are handed to the player about once a
+  second while `Enable LootMan` is on, so the `Carry Weight` slider does not
+  gate looting. Instead, the native plugin uses the player character's current
+  carry capacity (the vanilla `CarryWeight` actor value, including any perks,
+  equipment, or mods that change it). It adds the player's inventory weight
+  and the weight waiting in LootMan's own inventory, and loots an item stack
+  only when the whole stack still fits under that capacity, so heavy items are
+  left where they are while lighter items keep being looted. Once the player
+  is already over their carry capacity (for example after picking up items
+  yourself or when a carry-weight effect wears off), nothing fits, so
+  delivery-to-player looting stops entirely, even for weightless items, until
+  you drop enough weight. This happens silently — the throttled
+  `[LootMan] Maximum carry-weight has been exceeded.` message described above
+  only tracks the workshop container, not the player, so it will not appear in
+  this mode.
+
+In both modes the handover from LootMan's own inventory uses the same limit: a
+stack that no longer fits when it is handed over (for example because you
+picked up or stored items in the meantime) stays in LootMan's inventory, still
+counts against the limit, and is handed over once there is room. The automatic
+handover runs only while `Enable LootMan` is on; the `Execute Looting` hotkey
+also attempts the handover right after its manual pass, even while LootMan is
+off.
+
+LootMan's own looting never takes the workshop container (or, with delivery to
+player, the player) over the limit. While `Use Time Budget` is off (the
+default), every nearby object LootMan tries counts against the per-pass limits
+even when nothing on it fits: a container or corpse whose eligible items are
+all too heavy still uses a `Max Containers Per Pass` or `Max Corpses Per Pass`
+slot, and a loose item that is too heavy still counts toward `Max Objects Per
+Pass`. Because LootMan works from the nearest object outward, such nearby
+objects can keep farther containers and corpses whose items would fit from
+being looted until you free capacity or move closer to them.
+
+While `Enable Carry Weight Limit` is on, LootMan does not activate activator
+objects (`Allow Looting Of Activator Object`, including `/include/activator`
+entries), because their loot cannot be weighed in advance. Flora is still
+harvested when one unit of its produce fits. While `Use Time Budget` is off,
+each such activator in range still uses one of the `Max Activators / Flora Per
+Pass` slots on every pass.
 
 When `Enable Carry Weight Limit` is off (the default), neither check applies:
 LootMan keeps looting regardless of either limit and shows no overweight
@@ -805,13 +845,15 @@ Check MCM first:
 - If no items are looted, check `Enable LootMan`, `Looting Range`,
   `Carry Weight`, `Enable Carry Weight Limit`, `Enable Looting In Settlements`,
   and the Object, Inventory, and Advanced filters on the Looting page.
-- If looting stops while `Loot Is Deliver To Player` is on and
-  `Enable Carry Weight Limit` is on, check the player character's own carry
-  capacity — delivery-to-player uses the vanilla `CarryWeight` actor value
-  (perks, equipment, mods included) and stops silently when the player is
-  overweight, regardless of the `Carry Weight` slider value. Turn off
-  `Enable Carry Weight Limit` to bypass both the workshop-mode and
-  player-mode carry-weight stops.
+- If heavy items are left behind, or nothing is looted at all, while
+  `Loot Is Deliver To Player` is on and `Enable Carry Weight Limit` is on,
+  check the player character's own carry capacity — delivery-to-player uses the
+  vanilla `CarryWeight` actor value (perks, equipment, mods included),
+  silently leaves behind any item stack that would not fit under it, and loots
+  nothing, not even weightless items, while the player is already over it,
+  regardless of the `Carry Weight` slider value. Turn off
+  `Enable Carry Weight Limit` to bypass both the workshop-mode and player-mode
+  carry-weight limits.
 - If settlement objects are not looted, check `Enable Looting In Settlements`.
 - If locked containers are skipped, confirm you have the matching Locksmith
   perk for the lock level, that pins are available in the player inventory
@@ -881,7 +923,7 @@ toggle suppresses the row.
 | `[LootMan] Uninstallation is complete.` | LootMan finishes its uninstall process. | No | Bypassed (always displays) |
 | `[LootMan] LootMan is enabled.` | The `Toggle Enable LootMan` hotkey turned LootMan on. The MCM `Enable LootMan` switcher does not post this message. | No | Suppressed when off |
 | `[LootMan] LootMan is disabled.` | The `Toggle Enable LootMan` hotkey turned LootMan off. The MCM `Enable LootMan` switcher does not post this message. | No | Suppressed when off |
-| `[LootMan] Maximum carry-weight has been exceeded.` | Workshop container weight passes `Carry Weight` while `Enable Carry Weight Limit` is on. | Yes | Suppressed when off |
+| `[LootMan] Maximum carry-weight has been exceeded.` | Workshop container weight is already above `Carry Weight` (for example after you stored items in it or lowered the slider) with workshop delivery while `Enable Carry Weight Limit` is on. | Yes | Suppressed when off |
 | `[LootMan] Looting from settlements has been disabled.` | Player enters a settlement location or comes near a workshop while `Enable Looting In Settlements` is off. | Yes | Suppressed when off |
 | `[LootMan] Could not find the workshop.` | `Toggle Link To Workshop` could not find a workshop nearby. | No | Suppressed when off |
 | `[LootMan] Linked to the workshop.` | LootMan linked to a workshop whose location has no name. | No | Suppressed when off |
