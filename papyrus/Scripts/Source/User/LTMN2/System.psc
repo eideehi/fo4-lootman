@@ -550,19 +550,27 @@ Function Install()
 
     properties.IsInstalled = true
     properties.IsNotInstalled = false
-    LTMN2:LootMan.OnUpdateLootManProperty("")
 
-    LogSystemEvent("install_started", "version=" + GetVersionString(MOD_VERSION))
-
+    ; Register, schedule and grant before the first LootMan native call below.
+    ; Without lootman.dll that call aborts this frame, and Install never runs
+    ; again once IsInstalled is set. Nothing else registers these events or
+    ; grants the holotape on a fresh save, so whatever is left after that call
+    ; is lost for good. Everything in this block is vanilla.
     AddInventoryEventFilter(properties.ShipmentItemList)
     RegisterForRemoteEvent(player, "OnLocationChange")
     RegisterForRemoteEvent(properties.LootManRef, "OnItemAdded")
 
     StartTimer(1, TIMER_INITIALIZE)
 
+    bool holotapeGranted = GrantConfigHolotape(player)
+
+    LTMN2:LootMan.OnUpdateLootManProperty("")
+
+    LogSystemEvent("install_started", "version=" + GetVersionString(MOD_VERSION))
+
     LTMN2:LootMan.ShowSystemMessage(MESSAGE_INSTALLED)
 
-    If (GrantConfigHolotape(player))
+    If (holotapeGranted)
         LogSystemEvent("config_holotape_granted", "reason=install")
     EndIf
 
@@ -596,11 +604,11 @@ Function Uninstall()
     properties.IsNotInstalled = true
     properties.IsInitialized = false
     properties.IsNotInitialized = true
-    LTMN2:LootMan.OnUpdateLootManProperty("")
-    LTMN2:LootMan.ResetWorkshopRuntimeState("uninstall")
 
-    LogSystemEvent("uninstall_started")
-
+    ; Release every timer, filter, remote event and legacy worker quest before
+    ; the first LootMan native call, for the same reason. Left below it, they
+    ; would outlive a frame aborted by a missing lootman.dll on a save that
+    ; already reads "Uninstalled". Everything in this block is vanilla.
     CancelTimer(TIMER_INSTALL)
     CancelTimer(TIMER_INITIALIZE)
     CancelTimer(TIMER_UPDATE)
@@ -613,12 +621,28 @@ Function Uninstall()
 
     StopLegacyWorkerManagers()
 
-    LTMN2:LootMan.ShowSystemMessage(MESSAGE_UNINSTALLED)
+    ; Same sign-only F4SE check as ProbeNativePlugin, read here rather than from
+    ; the saved flag, which this function has just overwritten.
+    If (F4SE.GetPluginVersion("lootman") >= 0)
+        LTMN2:LootMan.OnUpdateLootManProperty("")
+        LTMN2:LootMan.ResetWorkshopRuntimeState("uninstall")
 
-    LTMN2:Utils.MoveInventoryItems(properties.LootManRef, player, properties.ITEM_TYPE_ALL)
-    LTMN2:Utils.MoveInventoryItems(properties.LootManWorkshopRef, player, properties.ITEM_TYPE_ALL)
+        LogSystemEvent("uninstall_started")
 
-    LogSystemEvent("uninstall_completed", "items_returned=true")
+        LTMN2:LootMan.ShowSystemMessage(MESSAGE_UNINSTALLED)
+
+        LTMN2:Utils.MoveInventoryItems(properties.LootManRef, player, properties.ITEM_TYPE_ALL)
+        LTMN2:Utils.MoveInventoryItems(properties.LootManWorkshopRef, player, properties.ITEM_TYPE_ALL)
+
+        LogSystemEvent("uninstall_completed", "items_returned=true")
+    Else
+        ; The native item mover is unbound without lootman.dll, and any LootMan
+        ; native here - the logger included - would abort the frame with the
+        ; stash still stranded and both quests still running. Return it through
+        ; the vanilla RemoveAllItems instead.
+        properties.LootManRef.RemoveAllItems(player)
+        properties.LootManWorkshopRef.RemoveAllItems(player)
+    EndIf
 
     properties.Stop()
     self.Stop()

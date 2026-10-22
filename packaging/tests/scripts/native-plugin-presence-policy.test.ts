@@ -324,6 +324,100 @@ describe("native plugin presence policy", () => {
 		]);
 	});
 
+	it("finishes uninstalling and returns the stash when lootman.dll is not loaded", () => {
+		const statements = papyrusStatements(extractPapyrusFunction(systemScript, "Uninstall"));
+		const firstLootManNative = statements.findIndex((statement) => statement.includes("LTMN2:LootMan."));
+		expect(firstLootManNative, "Uninstall no longer calls a LootMan native").toBeGreaterThanOrEqual(0);
+
+		// Without lootman.dll the first LootMan native aborts the frame, so every
+		// release of quest-owned runtime state has to come before it. Left below
+		// it, the save reads "Uninstalled" while its timers, event filters, remote
+		// events and legacy worker quests are still alive. The plugin check is
+		// vanilla F4SE, so it belongs in front of the first native as well.
+		const guard = statements.indexOf('If (F4SE.GetPluginVersion("lootman") >= 0)');
+		for (const statement of [
+			"CancelTimer(TIMER_INSTALL)",
+			"CancelTimer(TIMER_INITIALIZE)",
+			"CancelTimer(TIMER_UPDATE)",
+			"CancelTimer(TIMER_LOOTING)",
+			"RemoveAllInventoryEventFilters()",
+			'UnregisterForRemoteEvent(player, "OnPlayerLoadGame")',
+			'UnregisterForRemoteEvent(player, "OnLocationChange")',
+			'UnregisterForRemoteEvent(properties.LootManRef, "OnItemAdded")',
+			"StopLegacyWorkerManagers()",
+			'If (F4SE.GetPluginVersion("lootman") >= 0)',
+		]) {
+			const index = statements.indexOf(statement);
+			expect(index, `Uninstall lost ${statement}`).toBeGreaterThanOrEqual(0);
+			expect(index, `${statement} must run before the first LootMan native call`).toBeLessThan(firstLootManNative);
+		}
+
+		// The stash goes back through vanilla RemoveAllItems on the branch where the
+		// plugin is not loaded. Its native mover is unbound there, and so is the
+		// logger: one LootMan native on that branch strands the items again and
+		// keeps both quests running.
+		const vanillaBranch = statements.indexOf("Else", guard);
+		const branchEnd = statements.indexOf("EndIf", vanillaBranch);
+		expect(vanillaBranch, "Uninstall has no branch for a missing lootman.dll").toBeGreaterThan(guard);
+		expect(branchEnd, "the missing-plugin branch is never closed").toBeGreaterThan(vanillaBranch);
+		const vanillaStatements = statements.slice(vanillaBranch + 1, branchEnd);
+		for (const statement of ["properties.LootManRef.RemoveAllItems(player)", "properties.LootManWorkshopRef.RemoveAllItems(player)"]) {
+			const index = statements.indexOf(statement);
+			expect(index, `Uninstall never runs ${statement}`).toBeGreaterThanOrEqual(0);
+			expect(index, `${statement} must run after the plugin check`).toBeGreaterThan(guard);
+			expect(vanillaStatements, `${statement} must sit on the missing-plugin branch`).toContain(statement);
+		}
+		expect(
+			vanillaStatements.join("\n"),
+			"the missing-plugin branch must not call a LootMan native",
+		).not.toContain("LTMN2:");
+		expect(
+			vanillaStatements.join("\n"),
+			"the missing-plugin branch must not log through the native logger",
+		).not.toContain("LogSystemEvent");
+
+		// Both quests stop on either branch, after everything else has run. A Stop
+		// moved inside only one branch leaves both quests running on the other path.
+		expect(statements.slice(-2), "Uninstall must end by stopping both quests").toEqual([
+			"properties.Stop()",
+			"self.Stop()",
+		]);
+		expect(
+			countOccurrences(statements.join("\n"), "properties.Stop()"),
+			"the properties quest must be stopped exactly once",
+		).toBe(1);
+		expect(countOccurrences(statements.join("\n"), "self.Stop()"), "the system quest must be stopped exactly once").toBe(
+			1,
+		);
+	});
+
+	it("registers Install's vanilla hooks before its first LootMan native", () => {
+		const statements = papyrusStatements(extractPapyrusFunction(systemScript, "Install"));
+		const firstLootManNative = statements.findIndex((statement) => statement.includes("LTMN2:LootMan."));
+		expect(firstLootManNative, "Install no longer calls a LootMan native").toBeGreaterThanOrEqual(0);
+
+		// Install runs once per save: after it sets IsInstalled it never runs again,
+		// and nothing else registers these events or grants the holotape on a fresh
+		// save. When lootman.dll is missing, anything placed after the first LootMan
+		// native is lost: settlement detection, auto-link and shipment interception
+		// for good, the config holotape too, and the first Initialize pass until the
+		// next load.
+		for (const statement of [
+			"AddInventoryEventFilter(properties.ShipmentItemList)",
+			'RegisterForRemoteEvent(player, "OnLocationChange")',
+			'RegisterForRemoteEvent(properties.LootManRef, "OnItemAdded")',
+			"StartTimer(1, TIMER_INITIALIZE)",
+		]) {
+			const index = statements.indexOf(statement);
+			expect(index, `Install lost ${statement}`).toBeGreaterThanOrEqual(0);
+			expect(index, `${statement} must run before the first LootMan native call`).toBeLessThan(firstLootManNative);
+		}
+
+		const grant = statements.findIndex((statement) => statement.includes("GrantConfigHolotape(player)"));
+		expect(grant, "Install never grants the config holotape").toBeGreaterThanOrEqual(0);
+		expect(grant, "the holotape grant must run before the first LootMan native call").toBeLessThan(firstLootManNative);
+	});
+
 	it("stores the result in a save-safe hidden property that defaults to present", () => {
 		expect(propertiesScript).toContain("bool property IsNativePluginMissing = false auto hidden");
 
