@@ -456,7 +456,12 @@ bool Function UnlinkAutoLinkedWorkshopLocation(string prefix)
 EndFunction
 
 Event ObjectReference.OnItemAdded(ObjectReference akSender, Form akBaseItem, int aiItemCount, ObjectReference akItemReference, ObjectReference akSourceContainer)
-    ; Shipments lose their payload when moved to the Workshop container via RemoveItem.
+    ; Looted shipments must stay shipments until the player chooses to turn them
+    ; into components. Moving one into the LootMan workshop container by the
+    ; regular route can turn it into components on its own, so this handler
+    ; deletes the shipment from LootMan's NPC and adds a fresh one to the
+    ; workshop container with AddItem instead. DeliverLootManInventory leaves
+    ; shipments to this handler.
     If (properties.ShipmentItemList.HasForm(akBaseItem))
         LogSystemEvent("shipment_delivered", FormField("item", akBaseItem) + " count=" + aiItemCount)
         akSender.RemoveItem(akBaseItem, aiItemCount, true)
@@ -577,9 +582,9 @@ Function Install()
 
     ; Register, schedule and grant before the first LootMan native call below.
     ; Without lootman.dll that call aborts this frame, and Install never runs
-    ; again once IsInstalled is set. Nothing else registers these events or
-    ; grants the holotape on a fresh save, so whatever is left after that call
-    ; is lost for good. Everything in this block is vanilla.
+    ; again once IsInstalled is set. Initialize restores these registrations
+    ; on later loads, but nothing else grants the holotape on a fresh save.
+    ; Everything in this block is vanilla.
     AddInventoryEventFilter(properties.ShipmentItemList)
     RegisterForRemoteEvent(player, "OnLocationChange")
     RegisterForRemoteEvent(properties.LootManRef, "OnItemAdded")
@@ -729,6 +734,12 @@ Function Initialize()
         Return
     EndIf
 
+    ; Old saves can have IsInstalled set by an install interrupted before these
+    ; registrations. Repeating the vanilla filter and subscriptions is safe.
+    AddInventoryEventFilter(properties.ShipmentItemList)
+    RegisterForRemoteEvent(player, "OnLocationChange")
+    RegisterForRemoteEvent(properties.LootManRef, "OnItemAdded")
+
     LogSystemEvent("initialize_started")
 
     LTMN2:MCM.GetInstance().Initialize()
@@ -786,11 +797,12 @@ Function DeliverLootManInventory()
     If (properties.LootManRef.GetItemCount() > 0)
         int movedItems = 0
         string destination = "workshop"
+        ; Shipments are left to the ObjectReference.OnItemAdded handler.
         If (properties.LootIsDeliverToPlayer)
             destination = "player"
-            movedItems = LTMN2:LootMan.TransferInventoryItems(properties.LootManRef, player, properties.ITEM_TYPE_ALL, -1, properties.ObjectTypeLooseMod, !properties.DisplayPickupMessage)
+            movedItems = LTMN2:LootMan.TransferInventoryItems(properties.LootManRef, player, properties.ITEM_TYPE_ALL, -1, properties.ObjectTypeLooseMod, !properties.DisplayPickupMessage, properties.ShipmentItemList)
         Else
-            movedItems = LTMN2:LootMan.TransferInventoryItems(properties.LootManRef, properties.LootManWorkshopRef, properties.ITEM_TYPE_ALL, -1, properties.ObjectTypeLooseMod, !properties.DisplayPickupMessage)
+            movedItems = LTMN2:LootMan.TransferInventoryItems(properties.LootManRef, properties.LootManWorkshopRef, properties.ITEM_TYPE_ALL, -1, properties.ObjectTypeLooseMod, !properties.DisplayPickupMessage, properties.ShipmentItemList)
         EndIf
         If (movedItems > 0)
             LogSystemEvent("lootman_inventory_delivered", "destination=" + destination + " moved_forms=" + movedItems + " remaining_count=" + properties.LootManRef.GetItemCount() + " suppress_messages=" + (!properties.DisplayPickupMessage))

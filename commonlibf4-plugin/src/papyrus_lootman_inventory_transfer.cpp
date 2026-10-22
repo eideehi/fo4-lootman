@@ -177,7 +177,8 @@ namespace papyrus_lootman
 		std::int32_t subType,
 		BGSKeyword* looseModKeyword,
 		LootCapacityContext* capacity,
-		bool notifyMovedItems)
+		bool notifyMovedItems,
+		const BGSListForm* excludedForms)
 	{
 		if (!src || !dest || src == dest || itemType > all_item)
 		{
@@ -189,6 +190,30 @@ namespace papyrus_lootman
 		if (!inventoryList)
 		{
 			return 0;
+		}
+
+		// Snapshot the direct members of excludedForms the way FormList.HasForm
+		// matches them: listed forms plus script-added form IDs, without expanding
+		// nested lists. Read it before taking the inventory read lock so the locked
+		// scan below never touches the FormList.
+		std::vector<TESFormID> excludedFormIds;
+		if (excludedForms)
+		{
+			excludedFormIds.reserve(excludedForms->arrayOfForms.size());
+			for (const auto* listedForm : excludedForms->arrayOfForms)
+			{
+				if (listedForm)
+				{
+					excludedFormIds.push_back(listedForm->formID);
+				}
+			}
+			if (const auto* scriptAddedFormIds = excludedForms->scriptAddedTempForms)
+			{
+				excludedFormIds.insert(
+					excludedFormIds.end(),
+					scriptAddedFormIds->begin(),
+					scriptAddedFormIds->end());
+			}
 		}
 
 		const bool sourceIsPlayer = src->IsPlayerRef();
@@ -212,7 +237,8 @@ namespace papyrus_lootman
 
 				if (!IsPlayable(form) ||
 					!IsFormTypeMatchesItemType(form->GetFormType(), itemType) ||
-					IsExcludedByMiscSubtype(form, subType, looseModKeyword))
+					IsExcludedByMiscSubtype(form, subType, looseModKeyword) ||
+					std::ranges::find(excludedFormIds, form->formID) != excludedFormIds.end())
 				{
 					continue;
 				}
@@ -933,7 +959,8 @@ namespace papyrus_lootman
 		std::uint32_t itemType,
 		std::int32_t subType,
 		BGSKeyword* looseModKeyword,
-		bool suppressPlayerMessages)
+		bool suppressPlayerMessages,
+		BGSListForm* excludedForms)
 	{
 		// Read enable_carry_weight_limit once so the lock decision and the capacity
 		// context's enabled state cannot disagree when the MCM flips the property
@@ -956,7 +983,8 @@ namespace papyrus_lootman
 				subType,
 				looseModKeyword,
 				&capacity,
-				notifyMovedItems);
+				notifyMovedItems,
+				excludedForms);
 		}
 
 		return TransferInventoryItemsImpl(
@@ -966,7 +994,8 @@ namespace papyrus_lootman
 			subType,
 			looseModKeyword,
 			&capacity,
-			notifyMovedItems);
+			notifyMovedItems,
+			excludedForms);
 	}
 
 	bool IsLootingSafe(std::monostate)

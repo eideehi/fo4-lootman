@@ -191,7 +191,7 @@ the first save load after the plugin loads.
 | `Looting Range` | slider | 1.0 – 256, step 0.5 (meters) | Distance from the player searched on each looting pass. The native plugin clamps the effective range at 200 meters, so slider values above 200 do not enlarge the search beyond 200 meters in 3.4.0. |
 | `Carry Weight` | slider | 100 – 10000, step 100 (pounds) | LootMan's maximum carry weight. |
 | `Enable Carry Weight Limit` | switch | on / off | When on, LootMan loots an item stack only if the whole stack still fits under the limit: the `Carry Weight` setting with workshop delivery, or the player's own carry capacity with delivery to player. While that limit is already exceeded, nothing is looted, not even weightless items. With workshop delivery LootMan also stops looting and shows the overweight HUD message while the workshop container is already above `Carry Weight`. Activator objects are not looted while this is on. |
-| `Loot Is Deliver To Player` | switch | on / off | When on, looted items are added to the player inventory instead of LootMan's inventory. |
+| `Loot Is Deliver To Player` | switch | on / off | When on, looted items are added to the player inventory instead of LootMan's inventory. Shipments still go to the LootMan workshop container; see `Shipment Interception` below. |
 | `Display Pickup Messages` | switch | on / off | When on, Fallout 4's native pickup messages are shown while LootMan loots items or delivers them to the player. |
 | `Enable Looting In Settlements` | switch | on / off | When on, LootMan also loots objects in settlements and near workshops. |
 | `Automatically Link / Unlink To Workshop` | switch | on / off | When on, LootMan links and unlinks with the workshop at your current location automatically as you travel. |
@@ -507,10 +507,15 @@ workshop.
 
 ### Shipment Interception
 
-If a shipment form is added to LootMan's NPC reference, LootMan removes it from
-that reference and adds it to the LootMan workshop container. This prevents
-shipments from being absorbed by the workshop's workbench, which would
-otherwise lose the shipment's payload.
+When a shipment listed in Fallout 4's `ShipmentItemList` form list reaches
+LootMan's NPC reference, LootMan removes it there and adds a new one to the
+LootMan workshop container. This happens in both delivery modes, so with
+`Loot Is Deliver To Player` on, shipments still go to the workshop container
+and not to the player. The regular delivery from LootMan's NPC leaves
+shipments to this step.
+
+This keeps looted shipments as shipments, so you decide when to turn them into
+components.
 
 ### Settlement Exclusion
 
@@ -541,20 +546,21 @@ only while `Enable Carry Weight Limit` is on:
   overweight state until you turn LootMan back on.
 - **Delivery to player** (`Loot Is Deliver To Player` on). Looted items pass
   through LootMan's own inventory and are handed to the player about once a
-  second while `Enable LootMan` is on, so the `Carry Weight` slider does not
-  gate looting. Instead, the native plugin uses the player character's current
-  carry capacity (the vanilla `CarryWeight` actor value, including any perks,
-  equipment, or mods that change it). It adds the player's inventory weight
-  and the weight waiting in LootMan's own inventory, and loots an item stack
-  only when the whole stack still fits under that capacity, so heavy items are
-  left where they are while lighter items keep being looted. Once the player
-  is already over their carry capacity (for example after picking up items
-  yourself or when a carry-weight effect wears off), nothing fits, so
-  delivery-to-player looting stops entirely, even for weightless items, until
-  you drop enough weight. This happens silently — the throttled
-  `[LootMan] Maximum carry-weight has been exceeded.` message described above
-  only tracks the workshop container, not the player, so it will not appear in
-  this mode.
+  second while `Enable LootMan` is on (shipments go to the LootMan workshop
+  container instead; see `Shipment Interception` above), so the `Carry Weight`
+  slider does not gate looting. Instead, the native plugin uses the player
+  character's current carry capacity (the vanilla `CarryWeight` actor value,
+  including any perks, equipment, or mods that change it). It adds the
+  player's inventory weight and the weight waiting in LootMan's own inventory,
+  and loots an item stack only when the whole stack still fits under that
+  capacity, so heavy items are left where they are while lighter items keep
+  being looted. Once the player is already over their carry capacity (for
+  example after picking up items yourself or when a carry-weight effect wears
+  off), nothing fits, so delivery-to-player looting stops entirely, even for
+  weightless items, until you drop enough weight. This happens silently — the
+  throttled `[LootMan] Maximum carry-weight has been exceeded.` message
+  described above only tracks the workshop container, not the player, so it
+  will not appear in this mode.
 
 In both modes the handover from LootMan's own inventory uses the same limit: a
 stack that no longer fits when it is handed over (for example because you

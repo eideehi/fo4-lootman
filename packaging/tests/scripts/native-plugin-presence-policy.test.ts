@@ -397,11 +397,10 @@ describe("native plugin presence policy", () => {
 		expect(firstLootManNative, "Install no longer calls a LootMan native").toBeGreaterThanOrEqual(0);
 
 		// Install runs once per save: after it sets IsInstalled it never runs again,
-		// and nothing else registers these events or grants the holotape on a fresh
-		// save. When lootman.dll is missing, anything placed after the first LootMan
-		// native is lost: settlement detection, auto-link and shipment interception
-		// for good, the config holotape too, and the first Initialize pass until the
-		// next load.
+		// while Initialize restores the registrations on later loads. Nothing else
+		// grants the holotape on a fresh save. When lootman.dll is missing, anything
+		// placed after the first LootMan native is lost on that attempt, including
+		// the first Initialize pass until the next load.
 		for (const statement of [
 			"AddInventoryEventFilter(properties.ShipmentItemList)",
 			'RegisterForRemoteEvent(player, "OnLocationChange")',
@@ -416,6 +415,35 @@ describe("native plugin presence policy", () => {
 		const grant = statements.findIndex((statement) => statement.includes("GrantConfigHolotape(player)"));
 		expect(grant, "Install never grants the config holotape").toBeGreaterThanOrEqual(0);
 		expect(grant, "the holotape grant must run before the first LootMan native call").toBeLessThan(firstLootManNative);
+	});
+
+	it("restores interrupted installs' vanilla hooks before Initialize starts active work", () => {
+		const statements = papyrusStatements(extractPapyrusFunction(systemScript, "Initialize"));
+
+		// An old install can have saved IsInstalled before an unbound native
+		// aborted its registrations. The load path must restore all three before
+		// active initialization, while each existing skip state still returns first.
+		expect(
+			statements.slice(0, 16),
+			"Initialize must restore vanilla hooks immediately after its skip guards and before active initialization work",
+		).toEqual([
+			"If (properties.IsNotInstalled)",
+			'LogSystemEvent("initialize_skipped", "reason=not_installed", LOG_LEVEL_DEBUG)',
+			"Return",
+			"EndIf",
+			"If (properties.IsInitialized)",
+			'LogSystemEvent("initialize_skipped", "reason=already_initialized", LOG_LEVEL_DEBUG)',
+			"Return",
+			"EndIf",
+			"If (!properties.IsNotUninstalled)",
+			'LogSystemEvent("initialize_skipped", "reason=already_uninstalled", LOG_LEVEL_DEBUG)',
+			"Return",
+			"EndIf",
+			"AddInventoryEventFilter(properties.ShipmentItemList)",
+			'RegisterForRemoteEvent(player, "OnLocationChange")',
+			'RegisterForRemoteEvent(properties.LootManRef, "OnItemAdded")',
+			'LogSystemEvent("initialize_started")',
+		]);
 	});
 
 	it("stores the result in a save-safe hidden property that defaults to present", () => {

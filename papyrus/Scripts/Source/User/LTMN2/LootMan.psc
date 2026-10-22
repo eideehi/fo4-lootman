@@ -45,7 +45,8 @@ Function ResetWorkshopRuntimeState(string context = "") global native
 int Function TransferLootableInventoryItems(ObjectReference src, ObjectReference dest, int itemType) global native
 
 ; Transfer inventory items of the specified item type from one inventory to another.
-int Function TransferInventoryItems(ObjectReference src, ObjectReference dest, int itemType, int subType, Keyword looseModKeyword, bool suppressPlayerMessages) global native
+; Items whose base form is a direct member of excludedForms stay in src.
+int Function TransferInventoryItems(ObjectReference src, ObjectReference dest, int itemType, int subType, Keyword looseModKeyword, bool suppressPlayerMessages, FormList excludedForms) global native
 
 ; Return whether current runtime state allows looting.
 bool Function IsLootingSafe() global native

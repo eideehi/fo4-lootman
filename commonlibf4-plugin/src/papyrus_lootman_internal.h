@@ -529,7 +529,8 @@ namespace papyrus_lootman
 		std::int32_t subType,
 		RE::BGSKeyword* looseModKeyword,
 		LootCapacityContext* capacity = nullptr,
-		bool notifyMovedItems = false);
+		bool notifyMovedItems = false,
+		const RE::BGSListForm* excludedForms = nullptr);
 	std::int32_t TransferLootableInventoryItemsImpl(
 		RE::TESObjectREFR* src,
 		RE::TESObjectREFR* dest,
@@ -647,7 +648,8 @@ namespace papyrus_lootman
 		std::uint32_t itemType,
 		std::int32_t subType,
 		RE::BGSKeyword* looseModKeyword,
-		bool suppressPlayerMessages);
+		bool suppressPlayerMessages,
+		RE::BGSListForm* excludedForms);
 	bool IsLootingSafe(std::monostate);
 	void MoveInventoryItem(
 		std::monostate,
