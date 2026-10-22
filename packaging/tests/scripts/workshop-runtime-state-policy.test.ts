@@ -58,6 +58,15 @@ function extractEnclosingBlock(source: string, anchor: string): string {
 	throw new Error(`unterminated block around ${anchor}`);
 }
 
+// Papyrus statements with comments and blank lines dropped, so a mutation cannot
+// hide in a comment and "somewhere in the body" is never good enough to pass.
+function papyrusStatements(body: string): string[] {
+	return body
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter((line) => line !== "" && !line.startsWith(";"));
+}
+
 function orderedIndex(source: string, patterns: string[]): number[] {
 	return patterns.map((pattern) => {
 		const index = source.indexOf(pattern);
@@ -134,6 +143,49 @@ describe("workshop runtime state policy", () => {
 			"self.Stop()",
 		]);
 		expect(uninstallOrder).toEqual([...uninstallOrder].sort((a, b) => a - b));
+	});
+
+	it("re-tells the native plugin about an already linked workshop after load and on every location change", () => {
+		// The whole body, statement by statement: an unconditional native call, an
+		// inverted guard, a write-back to myLocation, or any added link, message or log
+		// statement changes this list.
+		expect(papyrusStatements(extractPapyrusFunction(systemScript, "RememberLinkedWorkshop"))).toEqual([
+			"If (!workshop)",
+			"Return",
+			"EndIf",
+			"Location workshopLocation = workshop.myLocation",
+			"If (!workshopLocation)",
+			"workshopLocation = workshop.GetCurrentLocation()",
+			"EndIf",
+			"If (IsWorkshopLinkedToLootMan(workshopLocation, prefix))",
+			"LTMN2:LootMan.RememberWorkshopSupplyLink(workshopLocation, properties.LootManWorkshopRef, prefix)",
+			"EndIf",
+		]);
+
+		const initialize = extractPapyrusFunction(systemScript, "Initialize");
+		expect(initialize).toContain("RememberLinkedWorkshop(LTMN2:Utils.GetCurrentWorkshop(player),");
+		expectBefore(initialize, "StopLegacyWorkerManagers()", "RememberLinkedWorkshop(");
+		expectBefore(initialize, "RememberLinkedWorkshop(", "properties.IsInitialized = true");
+
+		const eventStart = systemScript.indexOf("Event Actor.OnLocationChange(");
+		expect(eventStart, "missing Actor.OnLocationChange event").toBeGreaterThanOrEqual(0);
+		const eventEnd = systemScript.indexOf("EndEvent", eventStart);
+		expect(eventEnd, "unterminated Actor.OnLocationChange event").toBeGreaterThan(eventStart);
+		const locationChange = systemScript.slice(eventStart, eventEnd);
+
+		const autoLinkBlockStart = locationChange.indexOf("If (properties.AutomaticallyLinkAndUnlinkToWorkshop)");
+		expect(autoLinkBlockStart, "missing automatic link block").toBeGreaterThanOrEqual(0);
+		const rememberCall = locationChange.indexOf("RememberLinkedWorkshop(currentWorkshop, prefix)");
+		expect(rememberCall, "missing RememberLinkedWorkshop call in OnLocationChange").toBeGreaterThan(autoLinkBlockStart);
+
+		// The call must sit after the automatic-link block has closed, so manual links
+		// are restored with automatic linking turned off.
+		const throughAutoLinkBlock = locationChange.slice(autoLinkBlockStart, rememberCall);
+		const openedBlocks = throughAutoLinkBlock.match(/^\s*If\s*\(/gim) ?? [];
+		const closedBlocks = throughAutoLinkBlock.match(/^\s*EndIf\b/gim) ?? [];
+		expect(closedBlocks.length, "RememberLinkedWorkshop must be outside the automatic-link If block").toBe(
+			openedBlocks.length,
+		);
 	});
 
 	it("exposes an explicit native workshop runtime reset to Papyrus", () => {

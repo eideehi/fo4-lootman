@@ -248,7 +248,31 @@ Event Actor.OnLocationChange(Actor akSender, Location akOldLoc, Location akNewLo
             autoLinkedWorkshopLocation = currentWorkshopLocation
         EndIf
     EndIf
+
+    ; Outside the automatic-link block on purpose: a link the player made by hand
+    ; has to be restored with automatic linking turned off as well.
+    RememberLinkedWorkshop(currentWorkshop, prefix)
 EndEvent
+
+; The native plugin's remembered supply links are per-session and cleared on every
+; load, while the caravan link they mirror is saved with the game. Without telling
+; the plugin again, workshop material augmentation stays off until the player
+; re-links. Only re-tells an existing link: never creates one and never shows or
+; logs anything.
+Function RememberLinkedWorkshop(WorkshopScript workshop, string prefix)
+    If (!workshop)
+        Return
+    EndIf
+
+    Location workshopLocation = workshop.myLocation
+    If (!workshopLocation)
+        workshopLocation = workshop.GetCurrentLocation()
+    EndIf
+
+    If (IsWorkshopLinkedToLootMan(workshopLocation, prefix))
+        LTMN2:LootMan.RememberWorkshopSupplyLink(workshopLocation, properties.LootManWorkshopRef, prefix)
+    EndIf
+EndFunction
 
 bool Function LinkWorkshop(WorkshopScript workshop, string prefix)
     If (!workshop)
@@ -710,6 +734,10 @@ Function Initialize()
     LTMN2:MCM.GetInstance().Initialize()
 
     StopLegacyWorkerManagers()
+
+    ; Restore the plugin's workshop supply link for the settlement the player loaded
+    ; into; OnLocationChange does not fire for a save that starts in place.
+    RememberLinkedWorkshop(LTMN2:Utils.GetCurrentWorkshop(player), "source=papyrus component=system event=initialize")
 
     StartTimer(1, TIMER_UPDATE)
     If (properties.WorkerInvokeInterval > 0)
