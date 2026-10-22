@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -10,6 +11,20 @@ namespace message_queue
 	{
 		std::string token;
 		std::string value;
+	};
+
+	// What the translation load saw and picked during Initialize, kept for the
+	// console environment check. Written once at plugin load, never changed after.
+	struct TranslationLoadInfo
+	{
+		// Whether sLanguage:General was found, and its raw value before lowercasing.
+		bool languageFound = false;
+		std::string languageAtLoad;
+		// File name only, in UTF-8, of the translation table that was chosen.
+		std::string fileName;
+		// Whether that file opened; a file that did not open leaves the table empty.
+		bool loaded = false;
+		std::size_t entryCount = 0;
 	};
 
 	// Asynchronous HUD message queue used by native looting and system notification code.
@@ -35,4 +50,6 @@ namespace message_queue
 		const std::string& translationKey,
 		const std::string& fallbackText,
 		const std::vector<TextReplacement>& replacements);
+
+	TranslationLoadInfo GetTranslationLoadInfo();
 }

@@ -73,3 +73,9 @@ Function PlayPickUpSound(ObjectReference player, ObjectReference obj) global nat
 
 ; Run native cleanup after a successful world pickup.
 Function FinalizeWorldPickup(ObjectReference ref) global native
+
+; Print the plugin, translation, workshop hook and injection data state to the console and the native log.
+Function CheckEnv() global native
+
+; Print the lifecycle flags and the carry weight inputs of a loot pass to the console and the native log.
+Function CheckStatus(ObjectReference player, ObjectReference lootManRef, ObjectReference workshop, bool isOverweight) global native

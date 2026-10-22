@@ -879,6 +879,28 @@ Check MCM first:
   `Dump Nearby Object Diagnostics` and inspect the LootMan log. Injection-data
   reasons include `excluded_by_injection_data` and `requires_include_*` values
   such as `requires_include_activator` or `requires_include_quest_item`.
+- If you want to see what LootMan is running with, open the console with the
+  `~` key in a loaded save and type `cgf "LTMN2:Utils.CheckEnv"` or
+  `cgf "LTMN2:Utils.CheckStatus"`. Both commands only read state: they change
+  no setting and move no item. Each prints a few lines that start with
+  `[LootMan]`. `CheckEnv` prints the plugin and game runtime versions, the
+  native log level and whether the runtime probe is on; the translation file
+  LootMan chose at startup, where `loaded=false` means that file did not open
+  and HUD messages fall back to their built-in English text, next to the game
+  language at startup and now; which workshop hooks are installed, where
+  `mode=normal` is what a working install shows and `fallback` or `disabled`
+  means some of them did not install on this game runtime; and the
+  injection-data files that loaded, in load order, where `degraded=true` means
+  a file or an entry was skipped. `CheckStatus` prints whether LootMan is
+  installed, initialized and enabled, and the carry-weight inputs of a loot
+  pass: `limit`, the weight already in the delivery target (`target_weight`),
+  the weight LootMan still holds before delivery (`pending_weight`), and
+  `projected`, the two added together. While `Enable Carry Weight Limit` is
+  on, a loot pass leaves behind any item that would take `projected` past
+  `limit`. A value of `not_resolved` means LootMan could not read it in this
+  session. Unless the native log level is set above `info`, the same lines are
+  also written to `Documents/My Games/Fallout4/F4SE/lootman.log`. The commands
+  need `lootman.dll` loaded; without it they print no `[LootMan]` lines.
 
 To raise or lower the native log verbosity without opening MCM, edit
 `Data/F4SE/Plugins/LootMan/config.json` while the game is closed and restart

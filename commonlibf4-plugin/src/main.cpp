@@ -4,6 +4,7 @@
 #include "log_settings.h"
 #include "message_queue.h"
 #include "papyrus_lootman.h"
+#include "papyrus_lootman_internal.h"
 #include "properties.h"
 #include "terminal_labels.h"
 #include "vendor_chest.h"
@@ -54,6 +55,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
 	initInfo.trampoline = true;
 	initInfo.trampolineSize = 1024;
 	F4SE::Init(a_f4se, initInfo);
+	papyrus_lootman::SetRuntimeVersion(a_f4se->RuntimeVersion());
 
 	log_settings::Initialize();
 	REX::INFO("source=native component=plugin event=loading_started");

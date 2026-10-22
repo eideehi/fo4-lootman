@@ -78,6 +78,8 @@ namespace injection_data
 	bool notifyLegendaryEquipment = false;
 	// True when some sources fail to load/parse, while still allowing best-effort operation.
 	bool degradedMode = false;
+	// Names of the files that parsed, in load order, for the console environment check.
+	std::vector<std::string> loadedFileNames;
 
 	const std::vector<RE::TESForm*> emptyFormList;
 	const std::vector<RE::BGSKeyword*> emptyKeywordList;
@@ -488,6 +490,16 @@ namespace injection_data
 		return notifyLegendaryEquipment;
 	}
 
+	bool IsDegraded()
+	{
+		return degradedMode;
+	}
+
+	std::vector<std::string> GetLoadedFileNames()
+	{
+		return loadedFileNames;
+	}
+
 	bool HasNotifyFilters()
 	{
 		return notifyCategoryMask != 0 ||
@@ -500,6 +512,7 @@ namespace injection_data
 	{
 		REX::DEBUG("source=native component=injection_data event=initialize_started");
 		degradedMode = false;
+		loadedFileNames.clear();
 		tmp.clear();
 		lists.clear();
 		notifyCategoryMask = 0;
@@ -593,6 +606,13 @@ namespace injection_data
 					utility::SanitizeLogText(e.what()));
 				continue;
 			}
+
+			// Recorded only once the file parsed, so the list names the files whose data
+			// is used. The name comes from the native wide name, because path::string()
+			// can throw for characters outside the ANSI code page.
+			std::string loadedFileName;
+			(void)REX::UTF16_TO_UTF8(file.filename().native(), loadedFileName);
+			loadedFileNames.push_back(std::move(loadedFileName));
 
 			for (const auto& info : info_list)
 			{

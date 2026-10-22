@@ -198,6 +198,14 @@ namespace papyrus_lootman
 	void InstallWorkbenchSharedContainerHooks();
 	void InstallWorkshopMaterialProbeHooks();
 	void ResetTransientState();
+	// Workshop hook install results, fixed once the hooks are installed at plugin
+	// load, and whether any settlement supply link is remembered right now.
+	bool IsSharedWorkshopContainerAugmentationInstalled();
+	bool IsWorkshopMaterialBehaviorInstalled();
+	bool IsWorkshopMaterialDiagnosticsInstalled();
+	bool HasRememberedWorkshopSupplyLinks();
+	// Keeps the game runtime version F4SE reports at plugin load for the console checks.
+	void SetRuntimeVersion(REL::Version runtimeVersion);
 
 	using SehCall = void (*)(void*);
 
@@ -382,6 +390,8 @@ namespace papyrus_lootman
 		RE::TESBoundObject* object,
 		RE::TBO_InstanceData* instanceData,
 		float& outWeight);
+	bool TryGetContainerWeightSafe(RE::TESObjectREFR* ref, float& outWeight);
+	float GetActorCarryWeight(RE::TESObjectREFR* actorRef);
 	LootCapacityContext BuildLootCapacityContext(
 		RE::TESObjectREFR* player,
 		RE::TESObjectREFR* pendingContainer,
@@ -699,6 +709,15 @@ namespace papyrus_lootman
 		std::monostate, RE::TESObjectREFR* player, RE::TESObjectREFR* obj);
 	void FinalizeWorldPickup(std::monostate, RE::TESObjectREFR* ref);
 	void OnUpdateLootManProperty(std::monostate, RE::BSFixedString propertyName);
+	// Console checks. Each queues one task that prints "[LootMan] ..." lines to the
+	// console and mirrors them to the native log. They only read state.
+	void CheckEnv(std::monostate);
+	void CheckStatus(
+		std::monostate,
+		RE::TESObjectREFR* player,
+		RE::TESObjectREFR* lootManRef,
+		RE::TESObjectREFR* workshop,
+		bool isOverweight);
 }
 
 namespace RE::BSScript::detail

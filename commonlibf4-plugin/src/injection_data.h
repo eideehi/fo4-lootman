@@ -1,6 +1,8 @@
 #pragma once
 
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace injection_data
 {
@@ -104,6 +106,12 @@ namespace injection_data
 	// Initialize reads and normalizes JSON values; LoadInjectionData resolves forms.
 	bool Initialize();
 	void LoadInjectionData();
+
+	// Both are written only during Initialize. Degraded means some file failed to
+	// open or parse, or an entry was invalid; LootMan still runs on the rest. The
+	// names, in UTF-8, are those of the files that parsed, in load order.
+	bool IsDegraded();
+	std::vector<std::string> GetLoadedFileNames();
 }
 
 template <>

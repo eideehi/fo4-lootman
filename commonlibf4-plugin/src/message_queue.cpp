@@ -45,6 +45,9 @@ namespace message_queue
 		SteadyClock::time_point lastPickupDisplayTime{};
 		bool initialized = false;
 		std::unordered_map<std::string, std::string> translations;
+		// Written once by LoadTranslations next to translations, and like it never
+		// mutated afterwards.
+		TranslationLoadInfo translationLoadInfo;
 
 		void AppendUtf8(std::string& out, std::uint32_t codePoint)
 		{
@@ -132,12 +135,14 @@ namespace message_queue
 			return out;
 		}
 
-		void LoadTranslationsFile(const std::filesystem::path& file)
+		// Returns whether the file opened. A file that opens but holds no entries still
+		// returns true, so the entry count tells those two cases apart.
+		bool LoadTranslationsFile(const std::filesystem::path& file)
 		{
 			std::ifstream in(file, std::ios::binary);
 			if (!in.is_open())
 			{
-				return;
+				return false;
 			}
 
 			std::vector<std::uint8_t> bytes(
@@ -168,6 +173,8 @@ namespace message_queue
 
 				lineStart = lineEnd + 1;
 			}
+
+			return true;
 		}
 
 		void LoadTranslations()
@@ -176,10 +183,13 @@ namespace message_queue
 			REX::W32::GetModuleFileNameW(nullptr, modulePath, REX::W32::MAX_PATH);
 			const auto dir = std::filesystem::path(modulePath).parent_path() / "DATA" / "Interface" / "Translations";
 
+			TranslationLoadInfo loadInfo;
 			std::string language = "en";
 			if (const auto* setting = RE::GetINISetting("sLanguage:General"); setting)
 			{
 				language = setting->GetString();
+				loadInfo.languageFound = true;
+				loadInfo.languageAtLoad = language;
 				std::transform(language.begin(), language.end(), language.begin(), [](unsigned char c) {
 					return static_cast<char>(std::tolower(c));
 				});
@@ -196,7 +206,12 @@ namespace message_queue
 				file = dir / "LootMan_en.txt";
 			}
 
-			LoadTranslationsFile(file);
+			loadInfo.loaded = LoadTranslationsFile(file);
+			loadInfo.entryCount = translations.size();
+			// The file name only, converted from the native wide name, because
+			// path::string() can throw for characters outside the ANSI code page.
+			(void)REX::UTF16_TO_UTF8(file.filename().native(), loadInfo.fileName);
+			translationLoadInfo = std::move(loadInfo);
 			REX::DEBUG(
 				"source=native component=message_queue event=translations_loaded count={} path=\"{}\"",
 				translations.size(),
@@ -443,5 +458,12 @@ namespace message_queue
 	{
 		const auto templateText = ResolveText(translationKey, fallbackText);
 		return SubstituteTokens(templateText, replacements);
+	}
+
+	TranslationLoadInfo GetTranslationLoadInfo()
+	{
+		// Written once during Initialize and never mutated afterwards, like translations,
+		// so this read needs no lock.
+		return translationLoadInfo;
 	}
 }

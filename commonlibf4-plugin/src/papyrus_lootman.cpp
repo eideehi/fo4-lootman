@@ -69,6 +69,10 @@ namespace papyrus_lootman
 			&ShowConfigFloat, false, false);
 		vm->BindNativeMethod("LTMN2:LootMan"sv, "ShowConfigText"sv,
 			&ShowConfigText, false, false);
+		vm->BindNativeMethod("LTMN2:LootMan"sv, "CheckEnv"sv,
+			&CheckEnv, false, false);
+		vm->BindNativeMethod("LTMN2:LootMan"sv, "CheckStatus"sv,
+			&CheckStatus, false, false);
 
 		REX::DEBUG("source=native component=papyrus event=binding_completed script=LTMN2:LootMan");
 		return true;

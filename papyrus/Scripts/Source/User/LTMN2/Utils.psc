@@ -45,3 +45,19 @@ EndFunction
 bool Function IsLootingSafe() global
     Return LTMN2:LootMan.IsLootingSafe()
 EndFunction
+
+; Console check: cgf "LTMN2:Utils.CheckEnv" prints the plugin, translation, workshop hook and injection data state.
+Function CheckEnv() global
+    LTMN2:LootMan.CheckEnv()
+EndFunction
+
+; Console check: cgf "LTMN2:Utils.CheckStatus" prints the lifecycle flags and the carry weight inputs of a loot pass.
+; Without the properties quest the references stay none, and the native prints not_resolved for them.
+Function CheckStatus() global
+    LTMN2:Properties properties = LTMN2:Properties.GetInstance()
+    If (properties)
+        LTMN2:LootMan.CheckStatus(Game.GetPlayer(), properties.LootManRef, properties.LootManWorkshopRef, properties.IsOverweight)
+    Else
+        LTMN2:LootMan.CheckStatus(Game.GetPlayer(), none, none, false)
+    EndIf
+EndFunction
