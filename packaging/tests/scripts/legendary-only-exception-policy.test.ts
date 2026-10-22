@@ -149,4 +149,35 @@ describe("legendary-only clothing exception policy", () => {
 		// existing merge/replace semantics stay documented (regression).
 		expect(userGuide).toContain("List paths add array values across sorted files");
 	});
+
+	it("sorts the injection file list by file name ignoring letter case", () => {
+		const initialize = sliceBetween(
+			injectionSource,
+			"std::vector<std::filesystem::path> files;",
+			"for (const auto& file : files)",
+		);
+		expect(initialize).not.toContain("std::sort(files.begin(), files.end());");
+		expect(initialize).toContain("std::sort(");
+		const decls = [
+			"const std::wstring lhsName = lhs.filename().native();",
+			"const std::wstring rhsName = rhs.filename().native();",
+			"const int cmp = _wcsicmp(lhsName.c_str(), rhsName.c_str());",
+			"if (cmp != 0) return cmp < 0;",
+			// ties between names that differ only by case fall back to the native name for determinism.
+			"return lhsName < rhsName;",
+		];
+		let last = -1;
+		for (const statement of decls) {
+			const index = initialize.indexOf(statement);
+			expect(index, `missing ${statement}`).toBeGreaterThan(last);
+			last = index;
+		}
+		// path::string() and its siblings can throw for characters outside the ANSI code page.
+		const comparator = initialize.slice(initialize.indexOf("std::sort("));
+		for (const forbidden of [".string()", ".generic_string()", ".u8string()", ".generic_u8string()"]) {
+			expect(comparator).not.toContain(forbidden);
+		}
+		expect(userGuide).toContain("in file-name order that ignores");
+		expect(userGuide).not.toContain("in sorted file order");
+	});
 });

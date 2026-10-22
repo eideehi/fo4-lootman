@@ -547,8 +547,22 @@ namespace injection_data
 				utility::SanitizeLogText(e.what()));
 		}
 
-		// Stable ordering keeps override behavior deterministic across runs.
-		std::sort(files.begin(), files.end());
+		// Stable ordering keeps override behavior deterministic across runs. File names compare
+		// ignoring letter case so a custom file such as "LootMan-Patch.json" loads after
+		// "injection-data-default.json" the same way a lowercase name does. All files share one
+		// directory, so only the file name is compared. The native wide name is used because
+		// path::string() can throw for characters outside the ANSI code page, and it also breaks
+		// ties between names that differ only by case.
+		std::sort(
+			files.begin(),
+			files.end(),
+			[](const std::filesystem::path& lhs, const std::filesystem::path& rhs) {
+				const std::wstring lhsName = lhs.filename().native();
+				const std::wstring rhsName = rhs.filename().native();
+				const int cmp = _wcsicmp(lhsName.c_str(), rhsName.c_str());
+				if (cmp != 0) return cmp < 0;
+				return lhsName < rhsName;
+			});
 
 		for (const auto& file : files)
 		{

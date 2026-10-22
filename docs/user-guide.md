@@ -626,11 +626,17 @@ notification filters.
 
 LootMan ships the default data as
 `Data/LootMan/injection-data-default.json`. The native plugin loads regular
-`.json` files from `Data/LootMan` on startup, in sorted file order. Make edits
-while Fallout 4 is closed, then restart before testing. Prefer a separate
-custom file, such as `Data/LootMan/zzz-custom-injection-data.json`, instead of
-editing the packaged default file directly; back up local edits before
-updating.
+`.json` files from `Data/LootMan` on startup, in file-name order that ignores
+letter case. Make edits while Fallout 4 is closed, then restart before testing.
+Prefer a separate custom file, such as
+`Data/LootMan/zzz-custom-injection-data.json`, instead of editing the packaged
+default file directly; back up local edits before updating.
+
+Name a custom file so that it sorts after `injection-data-default.json`, for
+example with a `zzz-` prefix. A file whose name sorts before it, such as
+`custom.json` or `injection-data-custom.json`, loads earlier, and the default
+file's replace-style settings, such as `/notify/category`, then replace that
+file's values.
 
 Injection data refines special cases. It does not globally override disabled
 MCM object or inventory categories, native preconditions, settlement exclusion,
