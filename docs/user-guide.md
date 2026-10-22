@@ -650,12 +650,14 @@ delete the file by hand. Deleting the file is safe: it is recreated with
 defaults the next time LootMan starts.
 
 `diagnostics.runtimeProbe` is an investigation-only boolean and defaults to
-`false`. It is the on/off switch for temporary native instrumentation that is
-added only while a specific issue is being investigated; a build that ships
-without such instrumentation ignores the flag entirely. When instrumentation is
-present it emits records only when this flag is explicitly `true` **and**
-`log.level` is `trace`. Leave it disabled during normal play; it never affects
-gameplay behavior either way.
+`false`. LootMan reads it once at startup. When it is `true` at startup,
+LootMan adds extra workshop diagnostics hooks, and while `log.level` is also
+`trace` it writes trace records about workshop builds, such as resource checks
+and component consumption, to the LootMan log. You can switch the log level to
+`trace` later in a session, but the extra hooks are added only if the flag was
+`true` when the game started. While these records are being written, the
+workshop build menu can respond more slowly; the probe does not change looting
+or building. Leave the flag `false` during normal play.
 
 ### Injection Data (`Data/LootMan/*.json`)
 

@@ -16,8 +16,10 @@
 
 #include <REL/Relocation.h>
 
+#include "log_settings.h"
 #include "papyrus_lootman_hook_addresses.generated.h"
 #include "properties.h"
+#include "runtime_probe.h"
 
 namespace papyrus_lootman
 {
@@ -249,13 +251,35 @@ namespace papyrus_lootman
 	std::unordered_set<std::uint64_t> loggedWorkshopPlacementTransitionKeys;
 	std::unordered_set<std::uint64_t> loggedWorkshopPlacementStateKeys;
 	std::unordered_set<std::uint64_t> loggedWorkshopBuildResourceCheckKeys;
-	// Investigation-only traces. Keep false for release builds; set true only
-	// while re-investigating indoor workshop supply behavior.
-	inline constexpr bool kVerboseWorkshopMaterialDiagnostics = false;
+	// Investigation-only traces. They run only when diagnostics.runtimeProbe was
+	// true at hook install and the native log level is trace; the diagnostics-only
+	// workshop hooks are installed only when the flag was true.
+	std::atomic_bool workshopMaterialProbeRequested{ false };
+	std::atomic_bool workshopMaterialBehaviorInstalled{ false };
+	std::atomic_bool workshopMaterialDiagnosticsInstalled{ false };
 	inline constexpr std::uint32_t kWorkshopBuildResourceCheckConfirmSourceId =
 		kWorkshopBuildResourceCheckCallSites[1].sourceId;
 	inline constexpr std::uint32_t kWorkshopBuildResourceCheckConsumePrecheckSourceId =
 		kWorkshopBuildResourceCheckCallSites[2].sourceId;
+
+	// The requested flag is fixed once at hook install, so when the probe was not
+	// requested every gated site stops at one relaxed load; the log level half of
+	// the check can still change later.
+	bool IsWorkshopMaterialProbeActive()
+	{
+		return workshopMaterialProbeRequested.load(std::memory_order_relaxed) &&
+			runtime_probe::IsEnabled();
+	}
+
+	bool IsWorkshopMaterialBehaviorInstalled()
+	{
+		return workshopMaterialBehaviorInstalled.load(std::memory_order_acquire);
+	}
+
+	bool IsWorkshopMaterialDiagnosticsInstalled()
+	{
+		return workshopMaterialDiagnosticsInstalled.load(std::memory_order_acquire);
+	}
 
 	struct DirectCallSiteDecode
 	{
@@ -675,7 +699,7 @@ namespace papyrus_lootman
 
 	bool ShouldLogWorkshopMaterialProbe(std::uint64_t key, std::size_t limit)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return false;
 		}
@@ -697,7 +721,7 @@ namespace papyrus_lootman
 
 	bool ShouldLogWorkshopMaterialAdjustment(std::uint64_t key)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return false;
 		}
@@ -708,7 +732,7 @@ namespace papyrus_lootman
 
 	bool ShouldLogWorkshopMaterialConsumption(std::uint64_t key)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return false;
 		}
@@ -719,7 +743,7 @@ namespace papyrus_lootman
 
 	bool ShouldLogWorkshopResourceStatus(std::uint64_t key)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return false;
 		}
@@ -734,7 +758,7 @@ namespace papyrus_lootman
 
 	bool ShouldLogWorkshopMenuAvailability(std::uint64_t key)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return false;
 		}
@@ -749,7 +773,7 @@ namespace papyrus_lootman
 
 	bool ShouldLogWorkshopCheckAndSetPlacement(std::uint64_t key)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return false;
 		}
@@ -764,7 +788,7 @@ namespace papyrus_lootman
 
 	bool ShouldLogWorkshopPlacementTransition(std::uint64_t key)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return false;
 		}
@@ -779,7 +803,7 @@ namespace papyrus_lootman
 
 	bool ShouldLogWorkshopPlacementState(std::uint64_t key)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return false;
 		}
@@ -794,7 +818,7 @@ namespace papyrus_lootman
 
 	bool ShouldLogWorkshopBuildResourceCheck(std::uint64_t key)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return false;
 		}
@@ -1132,7 +1156,7 @@ namespace papyrus_lootman
 		BGSLocation* currentLocation,
 		bool includePlayer)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return;
 		}
@@ -1328,7 +1352,7 @@ namespace papyrus_lootman
 
 	void LogRebuildWorkshopSupplyProbe(std::uint32_t sourceId, const char* sourceName, void* owner)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return;
 		}
@@ -1364,7 +1388,7 @@ namespace papyrus_lootman
 		{
 			originalRebuildWorkshopSupply(owner);
 		}
-		if (kVerboseWorkshopMaterialDiagnostics)
+		if (IsWorkshopMaterialProbeActive())
 		{
 			LogRebuildWorkshopSupplyProbe(sourceId, sourceName, owner);
 		}
@@ -1403,7 +1427,7 @@ namespace papyrus_lootman
 		bool includeLinked,
 		bool result)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return;
 		}
@@ -1480,7 +1504,7 @@ namespace papyrus_lootman
 		TESForm* form,
 		const WorkshopMaterialCountAdjustment& adjustment)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return;
 		}
@@ -1729,7 +1753,7 @@ namespace papyrus_lootman
 				includeLinked,
 				result);
 		}
-		if (kVerboseWorkshopMaterialDiagnostics)
+		if (IsWorkshopMaterialProbeActive())
 		{
 			LogComponentCountProbe(sourceId, sourceName, owner, outCount, form, includeLinked, result);
 		}
@@ -1769,7 +1793,7 @@ namespace papyrus_lootman
 		std::int32_t baseCount,
 		const WorkshopMaterialCountAdjustment& adjustment)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return;
 		}
@@ -1825,12 +1849,13 @@ namespace papyrus_lootman
 		std::uint32_t sourceId,
 		const char* sourceName)
 	{
+		const bool probeActive = IsWorkshopMaterialProbeActive();
 		const auto baseCount = originalDirectComponentCount ?
 			originalDirectComponentCount(owner, component, includeLinked) :
 			0;
 		if (!CanUseWorkshopMaterialAugmentation())
 		{
-			if (kVerboseWorkshopMaterialDiagnostics)
+			if (probeActive)
 			{
 				WorkshopMaterialCountAdjustment adjustment;
 				adjustment.baseCount = baseCount;
@@ -1852,7 +1877,7 @@ namespace papyrus_lootman
 			component,
 			includeLinked,
 			baseCount);
-		if (kVerboseWorkshopMaterialDiagnostics)
+		if (probeActive)
 		{
 			LogDirectComponentCountProbe(
 				sourceId,
@@ -2557,7 +2582,7 @@ namespace papyrus_lootman
 		{
 			// Same reasoning as the menu-availability hook: the evaluation comes back
 			// empty once the shared-container hook covers the linked count, so the
-			// adjust block can never run and only the compile-time-disabled log would
+			// adjust block can never run and only the runtime-probe trace log would
 			// read the probe. Skip the SEH-guarded recipe capture entirely.
 			return originalStatus;
 		}
@@ -2683,7 +2708,7 @@ namespace papyrus_lootman
 		{
 			// EvaluateWorkshopResourceStatus returns an empty evaluation once the
 			// shared-container hook covers the linked count, so the adjust block below
-			// can never run and the only other consumer is the compile-time-disabled
+			// can never run and the only other consumer is the runtime-probe trace
 			// availability log. Capturing the menu-node probe costs an SEH frame plus an
 			// engine menu-node lookup on every hooked row, so skip it here.
 			return result;
@@ -2794,7 +2819,7 @@ namespace papyrus_lootman
 		std::uint32_t sourceId,
 		const char* sourceName)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			if (originalWorkshopCheckAndSetPlacement)
 			{
@@ -3002,7 +3027,7 @@ namespace papyrus_lootman
 		std::uint32_t sourceId,
 		const char* sourceName)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return originalWorkshopMenuSelect ?
 				originalWorkshopMenuSelect(forward, context) :
@@ -3056,7 +3081,7 @@ namespace papyrus_lootman
 		std::uint32_t sourceId,
 		const char* sourceName)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			if (originalWorkshopStartPlacement)
 			{
@@ -3222,7 +3247,7 @@ namespace papyrus_lootman
 		const SelectedWorkshopRecipeProbeSnapshot& recipeProbe,
 		const WorkshopResourceStatusEvaluation& evaluation)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return;
 		}
@@ -3283,6 +3308,7 @@ namespace papyrus_lootman
 		std::uint32_t sourceId,
 		const char* sourceName)
 	{
+		const bool probeActive = IsWorkshopMaterialProbeActive();
 		if (!originalWorkshopBuildResourceCheck)
 		{
 			pendingWorkshopBuildConsumption = {};
@@ -3302,7 +3328,7 @@ namespace papyrus_lootman
 		if (originalResult)
 		{
 			pendingWorkshopBuildConsumption = {};
-			if (kVerboseWorkshopMaterialDiagnostics)
+			if (probeActive)
 			{
 				const auto recipeProbe = CaptureWorkshopRecipePointerProbe(recipe);
 				WorkshopResourceStatusEvaluation evaluation;
@@ -3362,7 +3388,7 @@ namespace papyrus_lootman
 			pendingWorkshopBuildConsumption = {};
 		}
 
-		if (kVerboseWorkshopMaterialDiagnostics)
+		if (probeActive)
 		{
 			LogWorkshopBuildResourceCheck(
 				sourceId,
@@ -3600,7 +3626,7 @@ namespace papyrus_lootman
 		bool includeLinked,
 		const WorkshopMaterialConsumptionPlan& plan)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return;
 		}
@@ -3721,7 +3747,7 @@ namespace papyrus_lootman
 			}
 		}
 
-		if (kVerboseWorkshopMaterialDiagnostics)
+		if (IsWorkshopMaterialProbeActive())
 		{
 			LogWorkshopMaterialConsumption(
 				sourceId,
@@ -3839,7 +3865,7 @@ namespace papyrus_lootman
 			}
 		}
 
-		if (kVerboseWorkshopMaterialDiagnostics)
+		if (IsWorkshopMaterialProbeActive())
 		{
 			LogWorkshopMaterialConsumption(
 				sourceId,
@@ -3908,7 +3934,7 @@ namespace papyrus_lootman
 		std::uint32_t sourceId,
 		const char* sourceName)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return;
 		}
@@ -3942,7 +3968,7 @@ namespace papyrus_lootman
 		const bool result = originalWorkshopObjectCount ?
 			originalWorkshopObjectCount(scriptContext, form, includeLinked, outValue) :
 			false;
-		if (kVerboseWorkshopMaterialDiagnostics)
+		if (IsWorkshopMaterialProbeActive())
 		{
 			LogWorkshopObjectCountProbe(
 				scriptContext,
@@ -3962,7 +3988,7 @@ namespace papyrus_lootman
 		std::uint32_t sourceId,
 		const char* sourceName)
 	{
-		if (!kVerboseWorkshopMaterialDiagnostics)
+		if (!IsWorkshopMaterialProbeActive())
 		{
 			return;
 		}
@@ -4009,7 +4035,7 @@ namespace papyrus_lootman
 		const auto count = originalCurrentWorkshopObjectCount ?
 			originalCurrentWorkshopObjectCount(form) :
 			0;
-		if (kVerboseWorkshopMaterialDiagnostics)
+		if (IsWorkshopMaterialProbeActive())
 		{
 			LogCurrentWorkshopObjectCountProbe(form, count, site.sourceId, site.label);
 		}
@@ -4120,6 +4146,11 @@ namespace papyrus_lootman
 		static std::once_flag installOnce;
 		std::call_once(installOnce, []()
 		{
+			// The config flag is read once at plugin load, so the request is fixed for
+			// the process; only the log level half of the probe can change later.
+			const bool probeRequested = log_settings::IsRuntimeProbeEnabled();
+			workshopMaterialProbeRequested.store(probeRequested, std::memory_order_release);
+
 			const std::array<RebuildWorkshopSupplyFn, kRebuildWorkshopSupplyCallSites.size()> rebuildHooks{
 				&HookedRebuildWorkshopSupplySourceA1,
 				&HookedRebuildWorkshopSupplySourceA2,
@@ -4291,46 +4322,64 @@ namespace papyrus_lootman
 					kWorkshopMaterialBehaviorPolicy.featureGroup,
 					kWorkshopMaterialBehaviorPolicy.failurePolicyAction);
 			}
+			workshopMaterialBehaviorInstalled.store(behaviorInstalled, std::memory_order_release);
 
-			bool optionalDiagnosticsInstalled = true;
-			optionalDiagnosticsInstalled &= InstallDirectCallHookFamily(
-				kRebuildWorkshopSupplyCallSites,
-				rebuildHooks,
-				originalRebuildWorkshopSupply,
-				"workshop-material.rebuild-supply",
-				kWorkshopMaterialDiagnosticsPolicy.failurePolicyAction);
-			optionalDiagnosticsInstalled &= InstallDirectCallHookFamily(
-				kWorkshopMenuSelectCallSites,
-				menuSelectHooks,
-				originalWorkshopMenuSelect,
-				"workshop-menu.select",
-				kWorkshopMaterialDiagnosticsPolicy.failurePolicyAction);
-			optionalDiagnosticsInstalled &= InstallDirectCallHookFamily(
-				kWorkshopCheckAndSetPlacementCallSites,
-				checkAndSetPlacementHooks,
-				originalWorkshopCheckAndSetPlacement,
-				"workshop-menu.check-placement",
-				kWorkshopMaterialDiagnosticsPolicy.failurePolicyAction);
-			optionalDiagnosticsInstalled &= InstallDirectCallHookFamily(
-				kWorkshopStartPlacementCallSites,
-				startPlacementHooks,
-				originalWorkshopStartPlacement,
-				"workshop-menu.start-placement",
-				kWorkshopMaterialDiagnosticsPolicy.failurePolicyAction);
-			optionalDiagnosticsInstalled &= InstallDirectCallHookSite(
-				kWorkshopObjectCountPapyrusCallSite,
-				&HookedWorkshopObjectCount,
-				originalWorkshopObjectCount,
-				"workshop-material.object-count.papyrus",
-				kWorkshopMaterialDiagnosticsPolicy.failurePolicyAction);
-			optionalDiagnosticsInstalled &= InstallDirectCallHookSite(
-				kCurrentWorkshopObjectCountCallSite,
-				&HookedCurrentWorkshopObjectCount,
-				originalCurrentWorkshopObjectCount,
-				"workshop-material.object-count.current-workshop",
-				kWorkshopMaterialDiagnosticsPolicy.failurePolicyAction);
+			// These hooks only forward to the original call unless the probe is
+			// active, so they are patched only when the probe was requested.
+			bool optionalDiagnosticsInstalled = false;
+			if (probeRequested)
+			{
+				optionalDiagnosticsInstalled = true;
+				optionalDiagnosticsInstalled &= InstallDirectCallHookFamily(
+					kRebuildWorkshopSupplyCallSites,
+					rebuildHooks,
+					originalRebuildWorkshopSupply,
+					"workshop-material.rebuild-supply",
+					kWorkshopMaterialDiagnosticsPolicy.failurePolicyAction);
+				optionalDiagnosticsInstalled &= InstallDirectCallHookFamily(
+					kWorkshopMenuSelectCallSites,
+					menuSelectHooks,
+					originalWorkshopMenuSelect,
+					"workshop-menu.select",
+					kWorkshopMaterialDiagnosticsPolicy.failurePolicyAction);
+				optionalDiagnosticsInstalled &= InstallDirectCallHookFamily(
+					kWorkshopCheckAndSetPlacementCallSites,
+					checkAndSetPlacementHooks,
+					originalWorkshopCheckAndSetPlacement,
+					"workshop-menu.check-placement",
+					kWorkshopMaterialDiagnosticsPolicy.failurePolicyAction);
+				optionalDiagnosticsInstalled &= InstallDirectCallHookFamily(
+					kWorkshopStartPlacementCallSites,
+					startPlacementHooks,
+					originalWorkshopStartPlacement,
+					"workshop-menu.start-placement",
+					kWorkshopMaterialDiagnosticsPolicy.failurePolicyAction);
+				optionalDiagnosticsInstalled &= InstallDirectCallHookSite(
+					kWorkshopObjectCountPapyrusCallSite,
+					&HookedWorkshopObjectCount,
+					originalWorkshopObjectCount,
+					"workshop-material.object-count.papyrus",
+					kWorkshopMaterialDiagnosticsPolicy.failurePolicyAction);
+				optionalDiagnosticsInstalled &= InstallDirectCallHookSite(
+					kCurrentWorkshopObjectCountCallSite,
+					&HookedCurrentWorkshopObjectCount,
+					originalCurrentWorkshopObjectCount,
+					"workshop-material.object-count.current-workshop",
+					kWorkshopMaterialDiagnosticsPolicy.failurePolicyAction);
+			}
+			workshopMaterialDiagnosticsInstalled.store(optionalDiagnosticsInstalled, std::memory_order_release);
 
-			if (behaviorInstalled && optionalDiagnosticsInstalled)
+			if (!probeRequested && behaviorInstalled)
+			{
+				REX::INFO("source=native component=native_hook event=installed feature_group=workshop_material behavior=installed diagnostics=not_requested");
+			}
+			else if (!probeRequested)
+			{
+				REX::WARN(
+					"source=native component=native_hook event=installed feature_group=workshop_material behavior=disabled diagnostics=not_requested failure_policy_action={}",
+					kWorkshopMaterialBehaviorPolicy.failurePolicyAction);
+			}
+			else if (behaviorInstalled && optionalDiagnosticsInstalled)
 			{
 				REX::INFO("source=native component=native_hook event=installed feature_group=workshop_material behavior=installed diagnostics=installed");
 			}

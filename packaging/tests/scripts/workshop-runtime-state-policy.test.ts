@@ -58,6 +58,30 @@ function extractEnclosingBlock(source: string, anchor: string): string {
 	throw new Error(`unterminated block around ${anchor}`);
 }
 
+// Body of the block a statement header such as `if (x)` owns. Only whitespace may sit
+// between the header and its `{`, so an empty guard followed by a bare block cannot
+// pass for the guard's own body.
+function extractOwnedBlock(source: string, headerEnd: number, header: string): string {
+	const braceStart = source.indexOf("{", headerEnd);
+	expect(braceStart, `missing opening brace after ${header}`).toBeGreaterThanOrEqual(0);
+	expect(source.slice(headerEnd, braceStart).trim(), `${header} must open its own block`).toBe("");
+
+	let depth = 0;
+	for (let index = braceStart; index < source.length; index += 1) {
+		const char = source[index];
+		if (char === "{") {
+			depth += 1;
+		} else if (char === "}") {
+			depth -= 1;
+			if (depth === 0) {
+				return source.slice(braceStart + 1, index);
+			}
+		}
+	}
+
+	throw new Error(`unterminated block after ${header}`);
+}
+
 // Papyrus statements with comments and blank lines dropped, so a mutation cannot
 // hide in a comment and "somewhere in the body" is never good enough to pass.
 function papyrusStatements(body: string): string[] {
@@ -65,6 +89,16 @@ function papyrusStatements(body: string): string[] {
 		.split(/\r?\n/)
 		.map((line) => line.trim())
 		.filter((line) => line !== "" && !line.startsWith(";"));
+}
+
+// C++ with comments stripped and whitespace collapsed, so a check can require that a
+// body is one exact expression instead of merely containing its tokens.
+function stripComments(source: string): string {
+	return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+}
+
+function code(source: string): string {
+	return stripComments(source).replace(/\s+/g, " ").trim();
 }
 
 function orderedIndex(source: string, patterns: string[]): number[] {
@@ -387,31 +421,87 @@ describe("workshop runtime state policy", () => {
 		expect(resetTransientState).toContain("ClearWorkshopRuntimeState(\"preload\")");
 	});
 
-	it("keeps diagnostic-only hooks behind the compile-time diagnostics gate", () => {
-		expect(hooksSource).toContain("inline constexpr bool kVerboseWorkshopMaterialDiagnostics = false");
+	it("runs workshop diagnostics only while the startup-requested runtime probe is active and patches their hooks only on request", () => {
+		expect(hooksSource).not.toContain("kVerboseWorkshopMaterialDiagnostics");
+
+		// The gate is the startup request AND the live probe check, nothing else, so a
+		// constant or a dropped half cannot pass.
+		const probeActive = extractCppFunction(hooksSource, "bool IsWorkshopMaterialProbeActive()");
+		expect(code(probeActive)).toBe(
+			"return workshopMaterialProbeRequested.load(std::memory_order_relaxed) && runtime_probe::IsEnabled();",
+		);
 
 		const rebuildSupply = extractCppFunction(hooksSource, "void HookedRebuildWorkshopSupply(");
-		expectBefore(rebuildSupply, "if (kVerboseWorkshopMaterialDiagnostics)", "LogRebuildWorkshopSupplyProbe");
+		expectBefore(rebuildSupply, "if (IsWorkshopMaterialProbeActive())", "LogRebuildWorkshopSupplyProbe");
 
 		const checkPlacement = extractCppFunction(hooksSource, "void HookedWorkshopCheckAndSetPlacement(");
-		expectBefore(checkPlacement, "if (!kVerboseWorkshopMaterialDiagnostics)", "CaptureSelectedWorkshopRecipeProbe()");
-		expectBefore(checkPlacement, "if (!kVerboseWorkshopMaterialDiagnostics)", "EvaluateWorkshopResourceStatus(beforeRecipe)");
-		expectBefore(checkPlacement, "if (!kVerboseWorkshopMaterialDiagnostics)", "CapturePlacementItemProbe()");
+		expectBefore(checkPlacement, "if (!IsWorkshopMaterialProbeActive())", "CaptureSelectedWorkshopRecipeProbe()");
+		expectBefore(checkPlacement, "if (!IsWorkshopMaterialProbeActive())", "EvaluateWorkshopResourceStatus(beforeRecipe)");
+		expectBefore(checkPlacement, "if (!IsWorkshopMaterialProbeActive())", "CapturePlacementItemProbe()");
 
 		const menuSelect = extractCppFunction(hooksSource, "bool HookedWorkshopMenuSelect(");
-		expectBefore(menuSelect, "if (!kVerboseWorkshopMaterialDiagnostics)", "CaptureSelectedWorkshopRecipeProbe()");
-		expectBefore(menuSelect, "if (!kVerboseWorkshopMaterialDiagnostics)", "EvaluateWorkshopResourceStatus(after)");
+		expectBefore(menuSelect, "if (!IsWorkshopMaterialProbeActive())", "CaptureSelectedWorkshopRecipeProbe()");
+		expectBefore(menuSelect, "if (!IsWorkshopMaterialProbeActive())", "EvaluateWorkshopResourceStatus(after)");
 
 		const startPlacement = extractCppFunction(hooksSource, "void HookedWorkshopStartPlacement(");
-		expectBefore(startPlacement, "if (!kVerboseWorkshopMaterialDiagnostics)", "CaptureSelectedWorkshopRecipeProbe()");
-		expectBefore(startPlacement, "if (!kVerboseWorkshopMaterialDiagnostics)", "EvaluateWorkshopResourceStatus(selectedRecipe)");
-		expectBefore(startPlacement, "if (!kVerboseWorkshopMaterialDiagnostics)", "CapturePlacementItemProbe()");
+		expectBefore(startPlacement, "if (!IsWorkshopMaterialProbeActive())", "CaptureSelectedWorkshopRecipeProbe()");
+		expectBefore(startPlacement, "if (!IsWorkshopMaterialProbeActive())", "EvaluateWorkshopResourceStatus(selectedRecipe)");
+		expectBefore(startPlacement, "if (!IsWorkshopMaterialProbeActive())", "CapturePlacementItemProbe()");
 
 		const objectCount = extractCppFunction(hooksSource, "bool HookedWorkshopObjectCount(");
-		expectBefore(objectCount, "if (kVerboseWorkshopMaterialDiagnostics)", "LogWorkshopObjectCountProbe");
+		expectBefore(objectCount, "if (IsWorkshopMaterialProbeActive())", "LogWorkshopObjectCountProbe");
 
 		const currentObjectCount = extractCppFunction(hooksSource, "std::uint32_t HookedCurrentWorkshopObjectCount(");
-		expectBefore(currentObjectCount, "if (kVerboseWorkshopMaterialDiagnostics)", "LogCurrentWorkshopObjectCountProbe");
+		expectBefore(currentObjectCount, "if (IsWorkshopMaterialProbeActive())", "LogCurrentWorkshopObjectCountProbe");
+
+		// Hooks that consult the gate on two paths read it once at entry, so a single
+		// call never mixes an active and an inactive probe.
+		for (const signature of ["std::int32_t HookedDirectComponentCount(", "bool HookedWorkshopBuildResourceCheck("]) {
+			const body = extractCppFunction(hooksSource, signature);
+			expect(code(body).startsWith("const bool probeActive = IsWorkshopMaterialProbeActive();"), signature).toBe(true);
+			expect(body.split("IsWorkshopMaterialProbeActive()"), signature).toHaveLength(2);
+			expect(body.split("if (probeActive)"), signature).toHaveLength(3);
+		}
+
+		// The startup request is captured inside the once-only install path, before any
+		// hook is patched, and that captured value alone decides whether the six
+		// diagnostics-only installers run.
+		const install = extractCppFunction(hooksSource, "void InstallWorkshopMaterialProbeHooks()");
+		const requestCapture = "const bool probeRequested = log_settings::IsRuntimeProbeEnabled();";
+		const requestStore = "workshopMaterialProbeRequested.store(probeRequested, std::memory_order_release);";
+		expect(install.split(requestCapture)).toHaveLength(2);
+		expect(install.split(requestStore)).toHaveLength(2);
+		expectBefore(install, "std::call_once(installOnce", requestCapture);
+		expectBefore(install, requestCapture, requestStore);
+		expectBefore(install, requestStore, "InstallDirectCallHookFamily(");
+
+		const guards = [...install.matchAll(/^[ \t]*if \(probeRequested\)\r?$/gm)];
+		expect(guards, "the diagnostics installers need exactly one requested-only guard").toHaveLength(1);
+		const guard = guards[0]!;
+		const guardBody = extractOwnedBlock(install, guard.index + guard[0].length, "if (probeRequested)");
+		const diagnosticsSites = [
+			"kRebuildWorkshopSupplyCallSites,",
+			"kWorkshopMenuSelectCallSites,",
+			"kWorkshopCheckAndSetPlacementCallSites,",
+			"kWorkshopStartPlacementCallSites,",
+			"kWorkshopObjectCountPapyrusCallSite,",
+			"kCurrentWorkshopObjectCountCallSite,",
+		];
+		for (const site of diagnosticsSites) {
+			expect(install.split(site), `${site} must be installed exactly once`).toHaveLength(2);
+			expect(guardBody, `${site} must be installed inside the requested-only guard`).toContain(site);
+		}
+		const guardInstallerCalls = guardBody.match(/InstallDirectCallHook(?:Family|Site)\(/g) ?? [];
+		expect(guardInstallerCalls).toHaveLength(diagnosticsSites.length);
+		expect(guardBody).not.toContain("IsWorkshopMaterialProbeActive");
+		expect(guardBody).not.toContain("kWorkshopMaterialBehaviorPolicy");
+
+		// Not requesting the probe is the normal case, so with the behavior hooks in place
+		// it is reported at INFO and is never mistaken for the skipped-diagnostics warning.
+		expect(code(install)).toContain(
+			'if (!probeRequested && behaviorInstalled) { REX::INFO("source=native component=native_hook event=installed feature_group=workshop_material behavior=installed diagnostics=not_requested"); }',
+		);
+		expectBefore(install, "diagnostics=not_requested", "diagnostics=skipped");
 	});
 
 	it("documents the static ESP workshop menu removal limit", () => {
