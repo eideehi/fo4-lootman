@@ -323,6 +323,81 @@ describe("sync-deploy", () => {
 		expect(fs.readFileSync(path.join(dataDir, "LootMan - Main.ba2"), "utf8")).toBe("product-ba2");
 	});
 
+	it("removes a loose debug script matching any manifest's recorded hash when switching to a product deploy", () => {
+		const root = createTempDir();
+		dirs.push(root);
+		const config = createTestConfig(root);
+		const filesRoot = path.join(config.buildTempDir, "files");
+		const dataDir = path.join(config.fallout4Dir, "Data");
+		const scriptPath = path.join(dataDir, "Scripts", "LTMN2", "System.pex");
+		seedBaseDeployArtifacts(config, "en", "product");
+		fs.outputFileSync(path.join(filesRoot, "ba2", "product", "LootMan - Main.ba2"), "product-ba2");
+		fs.outputFileSync(scriptPath, "debug-pex-current");
+		const manifestFor = (lang: "en" | "ja", srcHash: string) => ({
+			version: 1, mode: "debug", lang, generatedAt: "old",
+			files: [{ destRelative: "Scripts/LTMN2/System.pex", srcHash }],
+		});
+		fs.outputJsonSync(resolveDeployManifestPath(config, "debug", "en"), manifestFor("en", hashFile(scriptPath)));
+		fs.outputJsonSync(resolveDeployManifestPath(config, "debug", "ja"), manifestFor("ja", "hash-of-an-older-build"));
+
+		const result = syncDeploy(config, { mode: "product", lang: "en", withPapyrus: true });
+
+		expect(result.removed).toBe(1);
+		expect(fs.existsSync(scriptPath)).toBe(false);
+		expect(fs.readFileSync(path.join(dataDir, "LootMan - Main.ba2"), "utf8")).toBe("product-ba2");
+	});
+
+	it("carries forward a single hash for an out-of-scope script during a resource-only deploy", () => {
+		const root = createTempDir();
+		dirs.push(root);
+		const config = createTestConfig(root);
+		const dataDir = path.join(config.fallout4Dir, "Data");
+		const scriptPath = path.join(dataDir, "Scripts", "LTMN2", "System.pex");
+		seedBaseDeployArtifacts(config, "en", "product");
+		fs.outputFileSync(scriptPath, "debug-pex-current");
+		const manifestFor = (lang: "en" | "ja", srcHash: string) => ({
+			version: 1, mode: "debug", lang, generatedAt: "old",
+			files: [{ destRelative: "Scripts/LTMN2/System.pex", srcHash }],
+		});
+		fs.outputJsonSync(resolveDeployManifestPath(config, "debug", "en"), manifestFor("en", hashFile(scriptPath)));
+		fs.outputJsonSync(resolveDeployManifestPath(config, "debug", "ja"), manifestFor("ja", "hash-of-an-older-build"));
+
+		syncDeploy(config, { mode: "product", lang: "en" });
+
+		const manifest = fs.readJsonSync(resolveDeployManifestPath(config, "product", "en")) as { files: Array<{ destRelative: string; srcHash: string }> };
+		expect(manifest.files.filter((file) => file.destRelative === "Scripts/LTMN2/System.pex")).toEqual([
+			{ destRelative: "Scripts/LTMN2/System.pex", srcHash: hashFile(scriptPath) },
+		]);
+		expect(fs.existsSync(scriptPath)).toBe(true);
+	});
+
+	it("carries forward the last recorded hash for an out-of-scope script that is a symlink without failing", () => {
+		const root = createTempDir();
+		dirs.push(root);
+		const config = createTestConfig(root);
+		const dataDir = path.join(config.fallout4Dir, "Data");
+		const scriptPath = path.join(dataDir, "Scripts", "LTMN2", "System.pex");
+		const linkTarget = path.join(root, "link-target.pex");
+		seedBaseDeployArtifacts(config, "en", "product");
+		fs.outputFileSync(linkTarget, "linked-pex");
+		fs.ensureDirSync(path.dirname(scriptPath));
+		fs.symlinkSync(linkTarget, scriptPath);
+		const manifestFor = (lang: "en" | "ja", srcHash: string) => ({
+			version: 1, mode: "debug", lang, generatedAt: "old",
+			files: [{ destRelative: "Scripts/LTMN2/System.pex", srcHash }],
+		});
+		fs.outputJsonSync(resolveDeployManifestPath(config, "debug", "en"), manifestFor("en", hashFile(linkTarget)));
+		fs.outputJsonSync(resolveDeployManifestPath(config, "debug", "ja"), manifestFor("ja", "last-recorded-hash"));
+
+		expect(() => syncDeploy(config, { mode: "product", lang: "en" })).not.toThrow();
+
+		const manifest = fs.readJsonSync(resolveDeployManifestPath(config, "product", "en")) as { files: Array<{ destRelative: string; srcHash: string }> };
+		expect(manifest.files.filter((file) => file.destRelative === "Scripts/LTMN2/System.pex")).toEqual([
+			{ destRelative: "Scripts/LTMN2/System.pex", srcHash: "last-recorded-hash" },
+		]);
+		expect(fs.lstatSync(scriptPath).isSymbolicLink()).toBe(true);
+	});
+
 	it("removes the managed product BA2 when switching to a debug deploy", () => {
 		const root = createTempDir();
 		dirs.push(root);

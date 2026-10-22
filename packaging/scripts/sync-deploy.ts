@@ -109,8 +109,8 @@ function readManifest(filePath: string): DeployManifest | null {
 	}
 }
 
-function readPreviousEntries(config: Config): Map<string, string> {
-	const previous = new Map<string, string>();
+function readPreviousEntries(config: Config): Map<string, Set<string>> {
+	const previous = new Map<string, Set<string>>();
 
 	// Switching locale or product/debug mode must retire managed artifacts from
 	// the previous deployment. In particular, stale loose debug PEX files must
@@ -119,12 +119,37 @@ function readPreviousEntries(config: Config): Map<string, string> {
 		for (const lang of deployLangs) {
 			const manifest = readManifest(resolveDeployManifestPath(config, mode, lang));
 			for (const item of manifest?.files ?? []) {
-				previous.set(item.destRelative, item.srcHash);
+				const hashes = previous.get(item.destRelative);
+				if (hashes === undefined) {
+					previous.set(item.destRelative, new Set([item.srcHash]));
+				} else {
+					hashes.add(item.srcHash);
+				}
 			}
 		}
 	}
 
 	return previous;
+}
+
+// A path carried forward from another manifest keeps one hash: the recorded
+// hash matching the bytes actually deployed, else the last one recorded.
+function selectCarriedHash(dataDir: string, destRelative: string, recordedHashes: Set<string>): string {
+	// Carry-forward only reads and the old behavior carried such paths without
+	// inspection, so an unsafe path falls back to the last hash instead of throwing.
+	let destPath: string | undefined;
+	try {
+		destPath = resolveOwnedPath(dataDir, destRelative);
+	} catch {
+		destPath = undefined;
+	}
+	if (destPath !== undefined && fs.existsSync(destPath) && fs.lstatSync(destPath).isFile() && !fs.lstatSync(destPath).isSymbolicLink()) {
+		const currentHash = computeHash(destPath);
+		if (recordedHashes.has(currentHash)) {
+			return currentHash;
+		}
+	}
+	return [...recordedHashes].at(-1)!;
 }
 
 function isInPapyrusDeployScope(relativePath: string): boolean {
@@ -296,8 +321,8 @@ export function syncDeploy(config: Config, opts: SyncDeployOpts): SyncDeployResu
 		for (const entry of entries) {
 			const destPath = destinationPaths.get(entry.destRelative)!;
 			if (!fullSync) {
-				const previousHash = previous.get(entry.destRelative);
-				if (previousHash === entry.hash && fs.existsSync(destPath) && fs.lstatSync(destPath).isFile() && computeHash(destPath) === entry.hash) {
+				const previousHashes = previous.get(entry.destRelative);
+				if (previousHashes?.has(entry.hash) === true && fs.existsSync(destPath) && fs.lstatSync(destPath).isFile() && computeHash(destPath) === entry.hash) {
 					unchanged++;
 					progress.advance();
 					continue;
@@ -312,8 +337,8 @@ export function syncDeploy(config: Config, opts: SyncDeployOpts): SyncDeployResu
 		for (const relativePath of staleEntries) {
 			const destPath = staleDestinationPaths.get(relativePath)!;
 			if (fs.existsSync(destPath)) {
-				const expectedHash = previous.get(relativePath);
-				if (!fs.lstatSync(destPath).isFile() || fs.lstatSync(destPath).isSymbolicLink() || expectedHash === undefined || computeHash(destPath) !== expectedHash) {
+				const expectedHashes = previous.get(relativePath);
+				if (!fs.lstatSync(destPath).isFile() || fs.lstatSync(destPath).isSymbolicLink() || expectedHashes === undefined || !expectedHashes.has(computeHash(destPath))) {
 					console.warn(`Retaining modified or unsafe deployed path: ${relativePath}`);
 					progress.advance();
 					continue;
@@ -339,7 +364,10 @@ export function syncDeploy(config: Config, opts: SyncDeployOpts): SyncDeployResu
 			})),
 			...[...previous.entries()]
 				.filter(([relativePath]) => !isInCurrentDeployScope(relativePath, withPapyrus) && !current.has(relativePath))
-				.map(([destRelative, srcHash]) => ({ destRelative, srcHash })),
+				.map(([destRelative, srcHashes]) => ({
+					destRelative,
+					srcHash: selectCarriedHash(dataDir, destRelative, srcHashes),
+				})),
 		],
 	};
 
