@@ -171,6 +171,26 @@ describe("MCM translation coverage", () => {
 		}
 	});
 
+	it("does not reuse one localized help text for settings whose English help differs", () => {
+		const english = readTranslationFile(sharedTranslationPath("en"));
+
+		for (const lang of localizedLanguageCodes) {
+			const localized = readTranslationFile(sharedTranslationPath(lang));
+			const keysByValue = new Map<string, string[]>();
+			for (const [key, value] of localized.table) {
+				if (key.endsWith("_HELP")) {
+					keysByValue.set(value, [...(keysByValue.get(value) ?? []), key]);
+				}
+			}
+
+			const conflated = [...keysByValue.values()].filter(
+				(keys) => keys.length > 1 && new Set(keys.map((key) => english.table.get(key))).size > 1,
+			);
+
+			expect(conflated, `LootMan_${lang}.txt shows one help text for settings that differ in English`).toEqual([]);
+		}
+	});
+
 	it("references every shipped translation key from the mod's own sources", () => {
 		const english = readTranslationFile(sharedTranslationPath("en"));
 		const sources = readReferenceSources();
