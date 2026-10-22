@@ -679,17 +679,19 @@ namespace papyrus_lootman
 			}
 			else if (actualFormType == ENUM_FORM_ID::kCONT)
 			{
-				// A locked container LootMan cannot open no matter how many bobby pins it has
-				// (unlocking off, a broken lock, a key-only lock, or a level above the player's
-				// Locksmith rank) would otherwise pay for a full inventory scan and then a pass
-				// budget slot every pass, so the nearest few of them starve every other
-				// container. Skip it ahead of the validity gates and markProcessed. A lock that
-				// fails only for lack of pins still takes the regular path below, since pins can
-				// be picked up between passes.
+				// A locked container LootMan cannot open right now (unlocking off, a broken lock,
+				// a key-only lock, a level above the player's Locksmith rank, or fewer bobby pins
+				// than the unlock costs in both the player's and the workshop's inventory) would
+				// otherwise pay for a full inventory scan and then a pass budget slot every pass,
+				// so the nearest few of them starve every other container. Skip it ahead of the
+				// validity gates and markProcessed. The skip is safe because the container is
+				// checked again every pass, so pins picked up later still open it.
 				if (IsReferenceLockedForLooting(ref) &&
-				    !IsLockOpenableForLooting(
+				    !CanUnlockContainerForLootingNow(
 						ref,
 						player,
+						workshop,
+						bobbyPin,
 						locksmith01,
 						locksmith02,
 						locksmith03,

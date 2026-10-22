@@ -160,6 +160,57 @@ describe("native transfer safety policy", () => {
 		expect(unlockFailure).toContain("markProcessed();");
 	});
 
+	it("skips a locked container nobody can pay to unlock before the gates without charging the budgets", () => {
+		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_nearby_looting.cpp");
+		const start = source.indexOf("std::vector<std::int32_t> LootNearbyEnabledReferences(");
+		expect(start).toBeGreaterThanOrEqual(0);
+		const body = source.slice(start);
+		const activationBranch = body.indexOf("IsActivationHeld(ref, activationPolicy)");
+		expect(activationBranch).toBeGreaterThanOrEqual(0);
+		const gateStart = body.indexOf("if (IsReferenceLockedForLooting(ref)", activationBranch);
+		const gateEnd = body.indexOf("bool validForm = false;", gateStart);
+		expect(gateStart).toBeGreaterThan(activationBranch);
+		expect(gateEnd).toBeGreaterThan(gateStart);
+		expect(gateEnd).toBeLessThan(body.indexOf("TryIsValidFormSafe("));
+		const gate = code(body.slice(gateStart, gateEnd));
+		expect(gate).toContain(
+			"if (IsReferenceLockedForLooting(ref) && !CanUnlockContainerForLootingNow( ref, player, workshop, bobbyPin, locksmith01, locksmith02, locksmith03, locksmith04, unlockLockedContainer)) { continue; }",
+		);
+		expect(gate).not.toContain("markProcessed");
+	});
+
+	it("checks the unlock's bobby pins on the player and the workshop without spending them or unlocking", () => {
+		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_unlocking.cpp");
+		const start = source.indexOf("bool CanUnlockContainerForLootingNow(");
+		expect(start).toBeGreaterThanOrEqual(0);
+		const end = source.indexOf("bool TryUnlockContainerForLooting(", start);
+		expect(end).toBeGreaterThan(start);
+		const predicate = code(source.slice(start, end));
+		expect(predicate).not.toContain("TryRemoveItemsSafe");
+		expect(predicate).not.toContain("TrySetReferenceUnlockedSafe");
+		// The gate skips a container without charging the budgets, so the predicate has to be
+		// exactly the unlock path's rule: a pin total the unlock would reject (pins pooled across
+		// the player and the workshop) or a free unlock reported as unpayable must not get past.
+		expect(predicate).toBe(
+			[
+				"bool CanUnlockContainerForLootingNow( TESObjectREFR* ref, TESObjectREFR* playerRef, TESObjectREFR* workshopRef, TESForm* bobbyPinForm,",
+				"BGSPerk* locksmith01, BGSPerk* locksmith02, BGSPerk* locksmith03, BGSPerk* locksmith04, bool unlockLockedContainer) {",
+				"auto* player = playerRef ? playerRef->As<Actor>() : nullptr;",
+				"REFR_LOCK* lock = nullptr;",
+				"const auto consumeCount = GetUnlockBobbyPinCost( ref, player, locksmith01, locksmith02, locksmith03, locksmith04, unlockLockedContainer, lock);",
+				"if (consumeCount < 0) { return false; }",
+				"if (consumeCount == 0) { return true; }",
+				"auto* bobbyPin = bobbyPinForm ? bobbyPinForm->As<TESBoundObject>() : nullptr;",
+				"if (!bobbyPin) { return false; }",
+				"std::int32_t playerBobbyPinCount = 0;",
+				"if (playerRef && TryGetReferenceItemCountSafe(playerRef, bobbyPin, playerBobbyPinCount) && playerBobbyPinCount >= consumeCount) { return true; }",
+				"std::int32_t workshopBobbyPinCount = 0;",
+				"return workshopRef && TryGetReferenceItemCountSafe(workshopRef, bobbyPin, workshopBobbyPinCount) && workshopBobbyPinCount >= consumeCount;",
+				"}",
+			].join(" "),
+		);
+	});
+
 	it("does not account unverified deferred ammo as delivered to a non-player destination", () => {
 		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_loot_actions.cpp");
 		const start = source.indexOf("bool TryLootDeferredActivationAmmoReference(");

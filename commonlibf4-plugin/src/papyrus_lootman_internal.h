@@ -430,10 +430,13 @@ namespace papyrus_lootman
 		std::optional<std::uint32_t> stackIndex,
 		RE::BSTSmartPointer<RE::ExtraDataList> extra);
 	bool IsReferenceLockedForLooting(RE::TESObjectREFR* ref);
-	// False when no amount of bobby pins would let TryUnlockContainerForLooting open ref right now.
-	bool IsLockOpenableForLooting(
+	// True when TryUnlockContainerForLooting could open ref right now with the bobby pins the player
+	// or the workshop holds. Reads only: it removes no pins and leaves the lock as it is.
+	bool CanUnlockContainerForLootingNow(
 		RE::TESObjectREFR* ref,
 		RE::TESObjectREFR* playerRef,
+		RE::TESObjectREFR* workshopRef,
+		RE::TESForm* bobbyPin,
 		RE::BGSPerk* locksmith01,
 		RE::BGSPerk* locksmith02,
 		RE::BGSPerk* locksmith03,
