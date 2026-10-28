@@ -362,8 +362,8 @@ namespace papyrus_lootman
 				const int bookType = props
 					? props->lootableBookItemType
 					: properties::GetInt(properties::lootable_book_item_type);
-				if (MatchesAnyCached(form, injection_data::book_type_perk_magazine, matchCache)
-				    && (bookType & perkmagazine) == 0)
+				if (!MatchesAnyCached(form, injection_data::book_type_perk_magazine, matchCache)
+				    || (bookType & perkmagazine) == 0)
 				{
 					return false;
 				}
@@ -373,8 +373,8 @@ namespace papyrus_lootman
 				const int miscType = props
 					? props->lootableMiscItemType
 					: properties::GetInt(properties::lootable_misc_item_type);
-				if (MatchesAnyCached(form, injection_data::misc_type_bobblehead, matchCache)
-				    && (miscType & bobblehead) == 0)
+				if (!MatchesAnyCached(form, injection_data::misc_type_bobblehead, matchCache)
+				    || (miscType & bobblehead) == 0)
 				{
 					return false;
 				}
