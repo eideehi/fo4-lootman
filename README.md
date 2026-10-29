@@ -42,6 +42,7 @@ pnpm run package:build
 pnpm run package:build -- --no-papyrus
 pnpm run package:deploy
 pnpm run package:deploy:dev
+pnpm run package:smoke
 pnpm run native-hooks:generate
 pnpm run native-hooks:verify
 pnpm run native-hooks:resolve
@@ -87,7 +88,7 @@ For setup details, see `packaging/README.md`.
 - `docs/workflows/packaging.md` - release packaging workflow.
 - `docs/workflows/native-hooks.md` - native hook address maintenance.
 - `docs/workflows/ghidra.md` - Ghidra headless workflow.
-- `docs/workflows/smoke-tests.md` - separate developer smoke fixture build and in-game verification.
+- `docs/workflows/smoke-tests.md` - full-feature developer smoke suites, real environment stages and host verification.
 - `docs/workflows/xedit-vmad-cleanup.md` - staged VMAD cleanup workflow.
 - `docs/constraints/commonlibf4-hazards.md` - CommonLibF4 crash-prone APIs and required workarounds.
 

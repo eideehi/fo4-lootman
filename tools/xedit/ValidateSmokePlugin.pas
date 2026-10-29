@@ -73,6 +73,31 @@ begin
       if Assigned(target) then Require(EditorID(target) = 'Pencil', 'Wrong pencil base');
     end;
   end;
+  source := RecordByFormID(f, $02000807, False);
+  Require(Assigned(source), 'Deterministic ACTI base missing');
+  if Assigned(source) then begin
+    Require(Signature(source) = 'ACTI', 'Producer must be ACTI');
+    scripts := ElementByPath(source, 'VMAD\Scripts');
+    Require(Assigned(scripts), 'Producer script VMAD missing');
+    if Assigned(scripts) and (ElementCount(scripts) = 1) then
+      Require(GetElementEditValues(ElementByIndex(scripts, 0), 'scriptName') =
+        'LTMN2:SmokeProducer', 'Wrong producer script');
+  end;
+  for i := $02000820 to $02000840 do begin
+    source := RecordByFormID(f, i, False);
+    Require(Assigned(source), 'Full-feature specimen base missing ' + IntToHex(i, 8));
+    if Assigned(source) then
+      Require(not Assigned(ElementBySignature(source, 'VMAD')), 'Specimen copied a vanilla script');
+  end;
+  for i := $0200080B to $0200080C do begin
+    source := RecordByFormID(f, i, False);
+    Require(Assigned(source), 'Independent scrap recipe missing');
+    if Assigned(source) then begin
+      Require(Signature(source) = 'COBJ', 'Scrap recipe must be COBJ');
+      target := LinksTo(ElementBySignature(source, 'CNAM'));
+      Require(Assigned(target), 'Recipe created item unresolved');
+    end;
+  end;
   if failures = 0 then
     AddMessage('SMOKE_VALIDATE_PASS records=' + IntToStr(RecordCount(f)))
   else

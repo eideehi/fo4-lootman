@@ -61,17 +61,21 @@ $scriptName = 'DumpWorkerManagerVMAD.pas'
 $targetPlugin = 'LootMan.esp'
 
 Start-Process -FilePath $xEditExe -WindowStyle Minimized -ArgumentList @(
-  '-S:' + $scriptsDir,
-  '-R:' + $logPath,
-  '-D:' + $stageDir,
+  ('-S:' + $scriptsDir + '\'),
+  ('-R:' + $logPath),
+  ('-D:' + $stageDir),
   '-autoload',
   '-nobuildrefs',
-  '-script:' + $scriptName,
+  ('-script:' + $scriptName),
   $targetPlugin
 ) -Wait
 ```
 
 Switch meanings:
+
+Keep each concatenated argument in parentheses: PowerShell's comma precedence
+otherwise combines the arguments into one string. The `-S:` directory must end
+with a backslash because xEdit appends the script filename directly.
 
 - `-S:` sets the xEdit scripts path to the workspace.
 - `-R:` writes the xEdit session log to a known workspace file.

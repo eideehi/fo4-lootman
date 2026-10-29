@@ -1,0 +1,37 @@
+{
+  "include": {
+    "activation-block": [
+      "LootMan-Smoke.esp|000807"
+    ],
+    "activator": [
+      "LootMan-Smoke.esp|000807"
+    ],
+    "featured-item": [
+      "LootMan-Smoke.esp|000828",
+      "LootMan-Smoke.esp|00082A"
+    ],
+    "quest-item": [
+      "LootMan-Smoke.esp|000828",
+      "LootMan-Smoke.esp|00082A"
+    ],
+    "legendary-only-exception": [
+      "$list:ltmn-smoke-clothing-alias"
+    ]
+  },
+  "exclude": {
+    "form": [
+      "LootMan-Smoke.esp|000838"
+    ],
+    "keyword": [
+      "LootMan-Smoke.esp|000809"
+    ]
+  },
+  "lists": {
+    "ltmn-smoke-clothing": [
+      "LootMan-Smoke.esp|000830"
+    ],
+    "ltmn-smoke-clothing-alias": [
+      "$list:ltmn-smoke-clothing"
+    ]
+  }
+}

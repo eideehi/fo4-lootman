@@ -14,6 +14,7 @@ lands in the directory that owns the behavior.
 | `tools/xedit/` | Workspace-local xEdit automation assets | Use staged Data directories only. |
 | `commonlibf4-plugin/` | Native F4SE plugin source | Verify WSL DLL builds through `pnpm run package:build -- --no-papyrus`. |
 | `commonlibf4-plugin/lib/commonlibf4/` | Git submodule dependency | Read-only. Never edit or format. |
+| `papyrus/smoke/` | Opt-in full-feature smoke harness | Four smoke classes including generated catalog; separate build/output and environment suites. |
 | `papyrus/` | Papyrus source scripts | Packaged through the packaging CLI. |
 | `translation/` | Translation source assets | Maintains localized text. |
 | `docs/` | Durable project knowledge | Use for workflows, constraints, and investigation records. |
@@ -32,6 +33,7 @@ pnpm run package:build
 pnpm run package:build -- --no-papyrus
 pnpm run package:deploy
 pnpm run package:deploy:dev
+pnpm run package:smoke
 pnpm run native-hooks:generate
 pnpm run native-hooks:verify
 pnpm run native-hooks:resolve
@@ -46,6 +48,7 @@ owns release artifacts; `tools/` owns maintenance and analysis tooling.
 - Packaging: `docs/workflows/packaging.md`
 - Native hooks: `docs/workflows/native-hooks.md`
 - Ghidra: `docs/workflows/ghidra.md`
+- Full-feature smoke tests: `docs/workflows/smoke-tests.md`
 - xEdit VMAD cleanup: `docs/workflows/xedit-vmad-cleanup.md`
 - xEdit scripting (patterns/gotchas): `docs/workflows/xedit-scripting.md`
 - CommonLibF4 hazards: `docs/constraints/commonlibf4-hazards.md`
