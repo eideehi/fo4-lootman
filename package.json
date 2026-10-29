@@ -10,6 +10,8 @@
     "package:clean:all": "node tools/scripts/preflight.js package:clean:all && tsx packaging/scripts/cli.ts clean --all",
     "package:clean:wsl-build": "node tools/scripts/preflight.js package:clean:wsl-build && tsx packaging/scripts/cli.ts clean --wsl-build",
     "package:build": "node tools/scripts/preflight.js package:build && tsx packaging/scripts/cli.ts build",
+    "package:smoke": "node tools/scripts/preflight.js package:smoke && tsx packaging/scripts/build-smoke.ts",
+    "package:smoke:verify": "node tools/scripts/preflight.js package:smoke:verify && tsx packaging/scripts/verify-smoke-log.ts",
     "package:deploy": "node tools/scripts/preflight.js package:deploy && tsx packaging/scripts/cli.ts deploy --mode=product --build --with-papyrus",
     "package:deploy:dev": "node tools/scripts/preflight.js package:deploy:dev && tsx packaging/scripts/cli.ts deploy --mode=debug --build --with-papyrus",
     "package:undeploy": "node tools/scripts/preflight.js package:undeploy && tsx packaging/scripts/cli.ts undeploy",

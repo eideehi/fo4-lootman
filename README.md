@@ -87,6 +87,7 @@ For setup details, see `packaging/README.md`.
 - `docs/workflows/packaging.md` - release packaging workflow.
 - `docs/workflows/native-hooks.md` - native hook address maintenance.
 - `docs/workflows/ghidra.md` - Ghidra headless workflow.
+- `docs/workflows/smoke-tests.md` - separate developer smoke fixture build and in-game verification.
 - `docs/workflows/xedit-vmad-cleanup.md` - staged VMAD cleanup workflow.
 - `docs/constraints/commonlibf4-hazards.md` - CommonLibF4 crash-prone APIs and required workarounds.
 

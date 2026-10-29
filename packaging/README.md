@@ -30,6 +30,8 @@ pnpm run package:build -- --no-papyrus
 - `pnpm run package:clean:wsl-build` - remove the persistent DLL build stage under `WSL_STAGE_DIR/build`
 - `pnpm run package:clean:all` - remove all build output including cache and all of `WSL_STAGE_DIR`
 - `pnpm run package:build` - build production artifacts and create a distributable FOMOD archive
+- `pnpm run package:smoke` - build only the separate developer ESP/two PEX scripts and `LootMan-Smoke.7z`
+- `pnpm run package:smoke:verify -- <log-path> <fresh-run-token>` - verify the latest recorded smoke attempt
 - `pnpm run package:deploy` - deploy production artifacts into the game Data directory
 - `pnpm run package:deploy:dev` - build production artifacts with Papyrus and deploy them into the game Data directory
 - `pnpm run package:undeploy` - remove LootMan files from the game Data directory
@@ -37,6 +39,11 @@ pnpm run package:build -- --no-papyrus
 
 The raw CLI remains under `packaging/scripts/cli.ts` and is invoked by the root
 scripts.
+
+The optional smoke build uses only `packaging/build/smoke/` and its own archive;
+it does not deploy or rebuild the product DLL. See
+[developer smoke tests](../docs/workflows/smoke-tests.md) for installation,
+the console entry point, disposable-save requirements and verification limits.
 
 ```bash
 tsx packaging/scripts/cli.ts clean [--all] [--wsl-build]
