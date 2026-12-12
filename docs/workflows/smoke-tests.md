@@ -3,7 +3,8 @@
 `LootMan-Smoke.esp` is an opt-in developer fixture for the implemented LootMan
 functional families. Run it on disposable saves and a matching product build.
 The host catalog is [smoke-catalog.ts](../../packaging/scripts/smoke-catalog.ts),
-version `full-1`. A build or a synthetic host receipt does not establish an
+version `full-2`. The 13 suites cover 208 cases in total. Use the matching
+verifier for archived `full-1` receipts. A build or a synthetic host receipt does not establish an
 in-game PASS. Each environment suite needs its own real receipt.
 
 ## Build and install
@@ -35,7 +36,7 @@ Fixed local IDs are room `800`, persistent runner `801`, entry `802`, legacy
 initially disabled pencils `803`/`804`, empty chest `805`, empty container base
 `806`, deterministic activator `807`, exclusion list `808`, exclusion keyword
 `809`, independent steel component `80A`, scrap recipes `80B`/`80C`, specimen
-bases `820`–`840`, and room geometry `900`–`914`. Gameplay cases create fresh
+bases `820`–`841`, room geometry `900`–`914`, and stress pencils `A00`–`BFF`. Gameplay cases create fresh
 references; consumed native-deduplicated references are never re-enabled.
 Fixture clones retain classification keywords while omitting vanilla scripts
 and random object templates. The producer grants one cap to its actual
@@ -107,14 +108,19 @@ catalog.
 
 | Suite | Cases | Prerequisites and exercised behavior |
 | --- | ---: | --- |
-| `all` | 168 | Initialized disposable profile; empty LootMan inventories. Twelve world category off/on pairs; eight inventory category off/on pairs; fifteen subtype off/on pairs; two-pass duplication accounting; ownership, blocked activation, form/keyword exclusions, featured/unique/nonplayable/nameless/vendor/workshop protections, living/dead actors; weapon and armor legendary gates, grenade/mine/clothing exceptions; real enabled/disabled/manual-off/reset scheduler; range; player/workshop delivery and shipments in both modes; locks, missing pins/perks, exact pin debits, workshop pin fallback and Locksmith04; both capacity destinations including whole stacks, pending weight, exact fit, weightless-overweight and ACTI restriction; object/container/actor/activation/time budgets; nine public MCM move categories with busy/timer/idle; transfer safeguards, explicit exclusion lists, exact-count/equipped/favorite protection; four independent native scrap oracles and four public MCM scrap routes; all configuration types, mask idempotence, clamps, log levels, holotape idempotence, diagnostics and the real enable hotkey wrapper. |
-| `workshop` | 16 | Stand at a real player-owned workshop with a valid Location. Tests manual/automatic links, actual location-change unlink/relink, settlement gate off/on, six distinct inventory routes, delivery/shipments and real crafting consumption. Details below. |
+| `all` | 172 | Initialized disposable profile; empty LootMan inventories. Twelve world category off/on pairs; eight inventory category off/on pairs; fifteen subtype off/on pairs; two-pass duplication accounting; ownership, blocked activation, form/keyword exclusions, featured/unique/nonplayable/nameless/vendor/workshop protections, living/dead actors; weapon and armor legendary gates, grenade/mine/clothing exceptions; real enabled/disabled/manual-off/reset scheduler; range; mixed automatic pickup with armor disabled, player/workshop delivery, overweight destination changes and loose/container shipments in both modes; locks, missing pins/perks, exact pin debits, workshop pin fallback and Locksmith04; both capacity destinations including whole stacks, pending weight, exact fit, weightless-overweight and ACTI restriction; object/container/actor/activation/time budgets; nine public MCM move categories with busy/timer/idle; transfer safeguards, explicit exclusion lists, exact-count/equipped/favorite protection; four independent native scrap oracles and four public MCM scrap routes; all configuration types, mask idempotence, clamps, log levels, holotape idempotence, diagnostics and the real enable hotkey wrapper. |
+| `workshop` | 16 | Stand at a real player-owned workshop with a valid Location. Tests manual/automatic links, actual location-change unlink/relink, settlement gate off/on, six distinct inventory routes, delivery/shipments, manual-link persistence across travel and a checkpoint load, and real crafting consumption. |
+| `workshop-timing-linked` | 1 | At a real owned workshop, time the actual WorkshopMenu opening with the LootMan supply linked. |
+| `workshop-timing-unlinked` | 1 | Repeat from the same save with the LootMan supply unlinked. |
 | `menu` | 4 | Stand at an owned workshop. Tests actual LootMan ContainerMenu opening/closing, automatic pause in WorkshopMenu, forced manual pickup while it remains open, and a real config-holotape setting change. |
-| `lifecycle` | 2 | Initialized profile. Two real checkpoint save/load stages verify reinitialization/native status and post-load scheduler behavior. |
+| `lifecycle` | 2 | Two real checkpoint saves and reloads in the fixture room verify reinitialization, shipment delivery after both loads and automatic pickup before a manual pass. |
 | `fresh-install` | 1 | A separate pre-install save: IsNotInstalled true, IsInstalled/IsUninstalled false. Initialized-only readiness is deliberately bypassed; the real Install action must initialize and grant the holotape. This save is intentionally changed to installed. |
 | `uninstall` | 1 | A separate initialized disposable save with empty LootMan inventories. The real public uninstall action must return two seeded items, set all six lifecycle flags correctly, empty both sources and stop all three product quests. This is a terminal operation. |
 | `outdoor` | 4 | Real exterior, quiet and free of nonfixture loot. Tests near pickup, an attached different-cell reference 4600 units away within the real 60×100-unit scan range, two-pass repeat accounting, and a far reference with a successful near control. Unattached/unchanged neighbor cell is ERROR. |
 | `protected-world` | 1 | Select an actual nearby loose quest-item reference in the console before calling Run. Requires IsQuestItem true, same cell, within 500 units, and an inventory-object base (not actor/container/activator/flora). Measures retention and zero delivery while a fresh nearby positive control is collected. The selected reference is never disabled/deleted by harness cleanup. |
+| `shipment-control` | 1 | Collect six loose shipments together and check the workshop, player and pending inventory twice. |
+| `shipment-uninstall` | 1 | Repeat from a fresh disposable save, uninstall immediately after pickup, then check returned shipments and quest shutdown. This ends product operation on that save. |
+| `inventory-stress` | 3 | Exercise delivery and Scrap All with 512 distinct items, then scan two large containers under a time budget. |
 
 Local negative filter tests collect a distinct enabled source as a positive
 control. Global gate tests measure a blocked window and release the gate for a
@@ -124,6 +130,22 @@ flag. Whole-stack capacity logs the exact remaining count of two. The repeat
 case keeps the first consumed reference and emptied three-cap chest untouched
 through a second real manual pass, enabling a fresh second pencil; cumulative
 pencils must be exactly two and caps exactly three.
+
+## Choosing a run for a finding
+
+| Finding | Run and evidence to keep |
+| --- | --- |
+| DF-0035 | Compare `shipment-control` and `shipment-uninstall` with their native event order. Use separate disposable saves. |
+| DF-0030 | Run `all`, `workshop`, `lifecycle`, `fresh-install` and `uninstall`. Keep the load checkpoints, product version and matching native logs. |
+| DF-0032 | In `all`, compare both rounds of `automatic_mixed_sources` in the same cell. Each round should deliver three loose pencils, four waters from two chests and two ingredients from a corpse, leaving armor on the floor and in the first chest. Keep the first failed readings before changing cells. |
+| DF-0002, DF-0003, DF-0011, DF-0014 | Run `inventory-stress` and compare delivery, scrap and per-pass timings. Internal lock duration and hold state require separate instrumentation. |
+| DF-0018 | Run `workshop` and match the first shelf build after reload to the fallback hook trace. |
+| DF-0021, DF-0031 | Run `all` after a non-English startup and match the translation and bobblehead diagnostic rows to the run token. |
+| DF-0034 | Compare both `workshop-timing` variants. Record save-load duration separately from menu opening time. |
+
+DF-0012, DF-0023 and DF-0033 need the external observations below. Archive the
+last partial log on any interruption. A passing receipt covers only the listed
+measurements. It cannot by itself identify the cause of an earlier report.
 
 ## Workshop and menu operator stages
 
@@ -148,14 +170,63 @@ automatic-link location and saved supply relationship after the real events.
 Visiting an unexpected workshop invalidates restoration and prevents cleanup
 PASS; reload the pristine save.
 
-At the crafting prompt, open Workshop mode and build **one metal wall shelf**
-(Furniture → Shelves, either variant in `workshopRecipe_WallShelfMetal`, master
-FormList `23AE17`), then exit Workshop mode. Master recipe `23AE1A` has exactly
-two steel in FVPA. The harness seeds 20 steel only in the linked LootMan supply
-inventory; the independently checked debit must be exactly two. Do not build or
-scrap anything else. The placed shelf belongs to the disposable save and is
-removed by reloading it. If base/linked inventories supply the material instead,
-the observed LootMan debit fails; that cannot become a PASS.
+The final workshop case creates a manual link with automatic linking disabled.
+On prompt, make another real trip to a different Location with no workshop and
+return to the starting Location. Use ContinueRun after each move and close the
+console. The harness checks the saved link at both stops. It then places 20 steel
+in the LootMan supply inventory and prompts for a **new checkpoint save**.
+Save and load that exact checkpoint in the same game process, then stay at the
+workshop. Preserve the user-log segments across the load as in the lifecycle
+procedure below. Travel happens before saving so that the product has to restore
+the native link on load at the workshop. From the manual link onward, leave the
+link and its configuration to the harness and the product's own load and travel
+handlers.
+
+When prompted after reinitialization, open Workshop mode and build **one metal
+wall shelf** (Furniture → Shelves, either variant in
+`workshopRecipe_WallShelfMetal`, master FormList `23AE17`), then exit Workshop
+mode. Make that the first placement of this recipe after the checkpoint load.
+Master recipe `23AE1A` requires exactly two steel in FVPA. The harness checks the
+real WorkshopMenu opening and closing, the manual link, LootMan steel going
+from 20 to 18, and steel in the player and base workshop staying at 0. Keep
+other material inventories empty of steel and steel-containing junk and perform
+no other build or scrap actions. The placed shelf belongs to the disposable save
+and is removed by reloading the pristine save.
+
+For hook evidence, keep `lootman.log` from that same process next to the user
+receipt. At Info or a more verbose level, find the rows with the run token
+`source=papyrus component=smoke event=workshop_crafting_begin` and
+`event=workshop_crafting_end`. They identify recipe `0023AE1A`, the real
+workshop, its Location and the LootMan supply reference. The harness queues the
+product's CheckEnv and CheckStatus between these markers. Read the native
+`component=console_check` rows in that interval, including `event=env`,
+`event=hooks` and `event=status`. Record the installed hook families, `mode`,
+`supply_links` and the initialized state. The console tasks are asynchronous.
+Keep other console checks out of this interval, and record evidence as
+incomplete when their matching rows are missing.
+
+Only a run whose hook row reports `mode=fallback` exercises the fallback
+deduction path. This requires `workshop_material=installed` and
+`shared_container=not_installed`. The smoke harness cannot force this mode.
+The runtime probe only records evidence. For its call-level evidence, start the game with
+`diagnostics.runtimeProbe=true` in `Data/F4SE/Plugins/LootMan/config.json` and
+keep the native log level at Trace during the build. The harness leaves those
+settings as configured. Confirm that CheckEnv shows `runtime_probe=true`,
+`probe_active=true` and `diagnostics_hooks=installed`. Keep the first build
+after the checkpoint because workshop probe rows are deduplicated between
+loads. In the marked interval, find the `kind=build_resource_check` row with
+the `workshop-material.build-resource-check.confirm` source and
+`recipe_form=0023AE1A`. The confirm hook can emit its
+`kind=build_deficit_consume` row before the resource-check row. Look for both
+and then examine any `kind=component_consume` rows from
+`workshop-material.consume-component.source-f3` or `source-f4`. Match the
+workshop and LootMan reference IDs and the steel component `0001FABD` or loose
+steel `000731A4`. Inspect which consume calls report `applied=true` and their
+`total_consume_from_lootman`, `consume_from_lootman` and component-removal
+fields. Compare with the single two-steel drop and the unchanged player and
+base inventories. The inventory receipt covers those deltas and the saved
+link. A normal-mode run or missing hook rows leave the fallback ordering
+unverified.
 
 The `menu` suite prompts you to close the actual LootMan inventory, enter/stay in
 Workshop mode for the pause and forced tests, and exit when prompted. For its
@@ -163,6 +234,78 @@ terminal stage, use the **real LootMan config holotape**, toggle pickup messages
 once, close the holotape/Pip-Boy, then call ContinueRun. The harness measures the
 changed backing setting and restores it; calling ContinueRun without performing
 the change fails.
+
+## Workshop menu timing
+
+Run `workshop-timing-linked` and `workshop-timing-unlinked` with fresh tokens on
+separate loads of the same pristine save. Stand at the same player-owned
+workshop, in the same spot, with its menu closed and no other supply lines.
+Use the same game, mod build, inventory, background conditions and wait after
+loading for both runs. The linked trial uses this command.
+
+```text
+cgf "LTMN2:Smoke.Run" "smoke-timing-linked-01" "workshop-timing-linked"
+```
+
+Close the console and let the harness open Workshop mode through the owned
+workshop reference's `StartWorkshop` API. While you wait, keep the player still.
+Exit Workshop mode when prompted without building or scrapping. Each receipt
+records the real link before and after, 20 steel in the LootMan supply for both
+runs, the real workshop item count and the real WorkshopMenu opening and closure.
+Verify each token with its matching suite and compare the
+`menu_open_seconds` observations.
+
+The harness measures from immediately before `StartWorkshop` to the first
+observed open menu using `Utility.GetCurrentRealTime`. It checks immediately
+after the call and waits 0.25 seconds between polls if needed, subject to game
+and VM scheduling. The 90-second limit bounds a stalled stage. Each receipt
+contains one measurement. Compare trials with the same real-workshop item count
+and record the order and whether each is the first opening after load. Use more
+trials with the order reversed to compare the effect of warm-up. The measurement
+ends when the engine reports the menu open. Rendering completion and the cause
+of a delay remain separate observations.
+
+## Native diagnostics and localization
+
+The `all` suite's `config_diagnostic_return` case enables Debug, checks the
+effective native level and MCM mirror, and spawns a script-free bobblehead
+(`LootMan-Smoke.esp|000841`) with the donor's featured-item keyword. Use the
+shipped product and smoke injection files so the specimen stays outside the
+featured-item exception list. The case measures one item received in a real
+manual loot pass and zero left at the source, then restores and reads back
+the previous log level and MCM mirror. The nearby diagnostics return value is
+the number of emitted rows across the scan.
+
+Keep the same process's `lootman.log` (normally in
+`Documents/My Games/Fallout4/F4SE/`). Find the
+`source=papyrus component=smoke event=diagnostic_begin` and
+`event=diagnostic_end` rows for the receipt token. The markers record the
+specimen's actual `ref` and `base` as eight-digit hex IDs. Match both IDs and
+`context="smoke-<token>"` in the native `component=nearby_object_diagnostics
+event=reference` row. Record `reason`, `candidate`, `row_probe_failed` and
+`got_valid_form`/`valid_form`, and compare with the receipt's `received` and
+`source_remaining` measurements. A row with
+`reason=requires_include_featured_item`, `candidate=false`,
+`row_probe_failed=false` and `got_valid_form=true valid_form=true`, alongside a
+successful pickup, shows a disagreement between the diagnostic reason and
+collection. A matching `looting_candidate` row and successful pickup show
+agreement for this specimen.
+
+The same bracket contains the product's queued CheckEnv and CheckStatus output
+when both tasks complete. Keep other console checks out of the bracket. Check
+`event=env` with `log_level=debug`, the ready `event=status`, and
+`event=translation` with its `language_at_load`, `language_now`, `file`,
+`loaded` and `entries` fields. For startup-language coverage, start the process
+in a non-English game with a distinct shipped native catalog, such as German
+with `LootMan_de.txt` installed. Compare both reported languages and the
+selected file with that locale. An absent or different language at startup
+shows that the value used at load differs from the current game setting.
+Matching non-English values and the corresponding loaded catalog show that
+startup found the expected locale for that process. English-only runs leave
+this timing question open. The case changes the log level after startup, so
+enable Debug before starting the process if you also need the original
+`translations_loaded` line. Missing console or specimen rows leave that
+part of the native evidence incomplete.
 
 ## Lifecycle stages and recovery
 
@@ -226,6 +369,19 @@ result separately from automated receipts:
   only lootman.dll before starting the game, load an installed save and observe
   the missing-plugin warning/status. Restore the DLL, restart and verify recovery.
   A harness that calls LootMan natives cannot certify behavior with that DLL absent.
+- For DF-0012, record the reference ID of a respawning, plugin-placed loose
+  item before automatic pickup. Leave the cell until it resets naturally in
+  the same process without loading another save. Confirm that the same ID has
+  returned. Compare automatic pickup with a fresh nearby control, then try
+  ordinary player activation if the original remains. A new reference ID
+  leaves this check inconclusive.
+- For DF-0023, note the original MCM uninstall confirmation switch. Enable it
+  on disposable save A, close MCM, then load installed save B in the same
+  profile and inspect the switch. **Never select Yes.** Restore the original
+  setting before leaving the profile.
+- For DF-0033, keep the exact game and mod versions, load order, save, crash
+  log, last timestamp and last completed action. Repeat from the same save.
+  A single successful run cannot rule out an intermittent crash.
 - Historical migration: preserve independently obtained pristine 2.x and earlier
   3.x saves, overwrite with the candidate and verify initialization, stored
   inventory, links, effective settlement/capacity/message settings and holotape
@@ -241,3 +397,88 @@ syntax and import compatibility. Neither establishes script attachment, collisio
 real timers/events, collection, menus, crafting hooks, save/load persistence or
 cleanup in Fallout 4. Report each suite as runtime-unverified until its real,
 fresh-token log passes the host verifier.
+
+## Shipment delivery and immediate uninstall
+
+Use separate initialized disposable saves for `shipment-control` and
+`shipment-uninstall`, with empty LootMan inventories and idle utilities. Set
+Native Log Level to Info, Debug, or Trace before running. The suites use the
+existing level. Both move the player to the fixture room and collect six loose
+copies of the same vanilla shipment in one forced pass with player delivery
+selected. Start each run with a fresh token.
+
+```text
+cgf "LTMN2:Smoke.Run" "shipment-control-01" "shipment-control"
+cgf "LTMN2:Smoke.Run" "shipment-uninstall-01" "shipment-uninstall"
+```
+
+Run these commands separately and close the console after each. Verify each
+Papyrus log with its own token and suite. The control gives delivery up to six
+seconds to settle. It expects six shipments in the LootMan workshop, none in
+the NPC, and no player gain. The uninstall suite calls the public uninstall
+function immediately after the forced pass returns. It checks the uninstall
+flags, a player gain of six and empty NPC and workshop inventories on return.
+The delayed sample also requires all three product quests to have stopped.
+Each suite measures all six sources, the three
+inventories and their sum before cleanup, then samples them again after a
+two-second delay. Reload the pristine save after the terminal uninstall run.
+
+Preserve `Documents/My Games/Fallout4/F4SE/lootman.log` for each run. Use the
+matching `run` and shipment `item` fields in the `shipment_pass_begin`,
+`shipment_control_settled` or `shipment_uninstall_returned`, and
+`shipment_delayed_sample` events to locate the interval. Compare the matching
+product `shipment_delivered` counts and the `uninstall_started` and
+`uninstall_completed` events. The host receipt checks inventory and quest
+outcomes. Raw native event order places observed events in the run window and
+cannot resolve VM interleaving between operations inside an event handler.
+
+The `all` suite also routes one loose shipment and a chest stack of three
+through the normal handoff in each delivery mode. Both cases measure a zero
+player gain and the exact workshop gain. Each real `lifecycle` checkpoint
+load is followed by a new loose shipment, with separate count, source, and
+late-delivery checks. The second checkpoint also exercises automatic pickup
+before the manual delivery path.
+
+## Large-inventory stress suite
+
+Run `inventory-stress` on a pristine disposable save with the initialized
+product and both LootMan inventories empty. The harness takes the player to
+the fixture room. Close the console and keep menus closed, the player still
+and the game unpaused throughout the run. Use a fresh token.
+
+```text
+cgf "LTMN2:Smoke.Run" "inventory-stress-01" "inventory-stress"
+```
+
+```bash
+pnpm run package:smoke:verify -- /path/to/LootManSmoke.0.log inventory-stress-01 inventory-stress
+```
+
+The fixture provides 512 script-free MISC forms at local IDs `A00`–`BFF`.
+Each has the pencil's one-lead, one-wood component list. The suite runs three
+cases in order.
+
+1. Delivery seeds one of every form in the real pending LootMan inventory. It
+   times `System.DeliverLootManInventory` and verifies zero pending items and
+   one of each form in the LootMan workshop inventory.
+2. Scrap All seeds a fresh 512 forms in the LootMan workshop inventory, then
+   invokes the public MCM utility. It verifies the utility's busy-to-idle
+   transition, removal of every pencil and exactly 512 lead and 512 wood.
+   The elapsed reading includes the utility's timer and the harness's wait.
+3. Nearby scanning places two unlocked boxes closer to the player than a
+   loose fixture key. Both boxes contain one of every stress pencil. The MISC
+   inventory category remains enabled while its Other subtype is disabled.
+   Five native passes use a 0.1 ms budget, starting at 10-second intervals
+   with dispatch variation allowed before 15 seconds. Each pass records the
+   actual interval after the first pass, the elapsed call time, the native
+   time-limit flag, cumulative key delivery and both box totals. To pass,
+   at least one time-limited pass must leave the key uncollected, a later
+   pass must deliver exactly one key while the budget is still enabled, and
+   both boxes must retain one of every pencil.
+
+The elapsed readings measure the calls as observed by Papyrus. They carry no
+performance threshold. They cannot identify the container responsible for a
+time-limit hit or measure native retry state and inventory lock duration.
+Keep the raw log from failed runs, including runs in which the key is never
+reached or no time-limit hit precedes delivery. Reload the pristine save before
+a retry and compare readings using the same game build, save and mod configuration.

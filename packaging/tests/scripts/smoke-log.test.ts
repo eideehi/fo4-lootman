@@ -71,13 +71,18 @@ describe("V2 smoke log verifier with synthetic evidence", () => {
 		expect(verifySmokeLog(syntheticTrace(), token)).toEqual({ token, cases: catalog.getSmokeCases("all").length });
 		expect(verifySmokeLog(syntheticTrace(), token, "all")).toEqual({ token, cases: catalog.getSmokeCases("all").length });
 	});
-	it.each(["workshop", "menu", "lifecycle"])("requires explicit selection of the real %s suite", suite => {
+	it.each(["workshop", "menu", "lifecycle", "shipment-control", "shipment-uninstall", "workshop-timing-linked", "workshop-timing-unlinked"])("requires explicit selection of the real %s suite", suite => {
 		expect(verifySmokeLog(syntheticTrace(syntheticRows(suite)), token, suite)).toEqual({ token, cases: catalog.getSmokeCases(suite).length });
 		expect(() => verifySmokeLog(syntheticTrace(syntheticRows(suite)), token)).toThrow();
 		expect(() => verifySmokeLog(syntheticTrace(), token, suite)).toThrow();
 	});
+	it.each([-0.1, 90.01])("rejects invalid menu opening times (%s seconds)", seconds => {
+		const suite = "workshop-timing-linked";
+		const log = syntheticTrace(syntheticRows(suite)).replace("check=menu_open_seconds before=17 after=90", `check=menu_open_seconds before=17 after=${seconds}`);
+		expect(() => verifySmokeLog(log, token, suite)).toThrow(/menu_open_seconds/);
+	});
 	it("rejects wrong catalog, requested suite, unknown suite, and case counts", () => {
-		for (const changed of [syntheticTrace().replace("catalog=full-1", "catalog=full-0"), syntheticTrace().replace("suite=all", "suite=pickup"), syntheticTrace().replace(/cases=[0-9]+/, "cases=0"), syntheticTrace().replace(/cases=[0-9]+$/, "cases=0")]) expect(() => verifySmokeLog(changed, token)).toThrow();
+		for (const changed of [syntheticTrace().replace("catalog=full-2", "catalog=full-1"), syntheticTrace().replace("suite=all", "suite=pickup"), syntheticTrace().replace(/cases=[0-9]+/, "cases=0"), syntheticTrace().replace(/cases=[0-9]+$/, "cases=0")]) expect(() => verifySmokeLog(changed, token)).toThrow();
 		expect(() => verifySmokeLog(syntheticTrace(), token, "unknown_suite")).toThrow();
 		expect(() => verifySmokeLog(trace(), token, "all")).toThrow(/suite/);
 		expect(verifySmokeLog(trace(), token, "pickup")).toEqual({ token, cases: 3 });
@@ -138,11 +143,66 @@ describe("V2 smoke log verifier with synthetic evidence", () => {
 			{ id: "maximum", op: "lte", expected: -1, tolerance: 0.125 },
 		] }] : original(suite));
 		// Deliberately handwritten observations: independent of syntheticRows/oracle generation.
-		const rows = ["event=start suite=oracle catalog=full-1 cases=1", "event=observe case=arithmetic check=difference before=-7 after=-4", "event=observe case=arithmetic check=exact before=100 after=-2.375", "event=observe case=arithmetic check=minimum before=100 after=0.875", "event=observe case=arithmetic check=maximum before=100 after=-0.875", "event=result case=arithmetic status=PASS", "event=cleanup status=PASS restored=1", "event=end status=PASS cases=1"];
+		const rows = ["event=start suite=oracle catalog=full-2 cases=1", "event=observe case=arithmetic check=difference before=-7 after=-4", "event=observe case=arithmetic check=exact before=100 after=-2.375", "event=observe case=arithmetic check=minimum before=100 after=0.875", "event=observe case=arithmetic check=maximum before=100 after=-0.875", "event=result case=arithmetic status=PASS", "event=cleanup status=PASS restored=1", "event=end status=PASS cases=1"];
 		expect(verifySmokeLog(syntheticTrace(rows), token, "oracle")).toEqual({ token, cases: 1 });
 		for (const [needle, replacement] of [["before=-7 after=-4", "before=0 after=-4"], ["after=-2.375", "after=-2.25"], ["after=0.875", "after=0.75"], ["after=-0.875", "after=-0.75"]]) expect(() => verifySmokeLog(syntheticTrace(rows).replace(needle, replacement), token, "oracle")).toThrow(/contradict/);
 		const zeroTolerance = [...rows]; zeroTolerance[1] = zeroTolerance[1].replace("after=-4", "after=-3.999");
 		expect(() => verifySmokeLog(syntheticTrace(zeroTolerance), token, "oracle")).toThrow(/contradict/);
 		expect(() => verifySmokeLog(syntheticTrace(rows), token)).toThrow();
+	});
+});
+
+type InventoryReading = readonly [check: string, before: number, after: number];
+
+function shipmentTrace(control: boolean, edit: (observations: InventoryReading[]) => InventoryReading[] = observations => observations): string {
+	const suite = control ? "shipment-control" : "shipment-uninstall";
+	const id = control ? "shipment_burst_control" : "shipment_burst_uninstall";
+	const observations: InventoryReading[] = [["ready", 0, 1], ["source_seeded", 0, 6]];
+	if (control) {
+		observations.push(
+			["settled_source_remaining", 6, 0], ["settled_player", 9, 9], ["settled_pending", 0, 0], ["settled_workshop", 0, 6], ["settled_total", 9, 15],
+			["delayed_source_remaining", 6, 0], ["delayed_player", 9, 9], ["delayed_pending", 0, 0], ["delayed_workshop", 0, 6], ["delayed_total", 9, 15],
+		);
+	} else {
+		observations.push(
+			["immediate_source_remaining", 6, 0], ["immediate_player", 9, 15], ["immediate_pending", 0, 0], ["immediate_workshop", 0, 0], ["immediate_total", 9, 15], ["immediate_flags", 0, 1],
+			["delayed_source_remaining", 6, 0], ["delayed_player", 9, 15], ["delayed_pending", 0, 0], ["delayed_workshop", 0, 0], ["delayed_total", 9, 15], ["delayed_stopped", 0, 1],
+		);
+	}
+	observations.push(["elapsed", 0, 2.5]);
+	return syntheticTrace([
+		`event=start suite=${suite} catalog=full-2 cases=1`,
+		...edit(observations).map(([check, before, after]) => `event=observe case=${id} check=${check} before=${before} after=${after}`),
+		`event=result case=${id} status=PASS`,
+		"event=cleanup status=PASS restored=1",
+		"event=end status=PASS cases=1",
+	]);
+}
+
+describe("V2 shipment conservation evidence", () => {
+	it("accepts the exact distinct destinations in independently constructed receipts", () => {
+		expect(verifySmokeLog(shipmentTrace(true), token, "shipment-control")).toEqual({ token, cases: 1 });
+		expect(verifySmokeLog(shipmentTrace(false), token, "shipment-uninstall")).toEqual({ token, cases: 1 });
+	});
+	it("rejects delivery to the wrong inventory even when the three-inventory total is conserved", () => {
+		const normal = shipmentTrace(true, rows => rows.map(row => row[0] === "settled_player" ? [row[0], 9, 10] : row[0] === "settled_workshop" ? [row[0], 0, 5] : row));
+		const uninstall = shipmentTrace(false, rows => rows.map(row => row[0] === "immediate_player" ? [row[0], 9, 14] : row[0] === "immediate_workshop" ? [row[0], 0, 1] : row));
+		expect(() => verifySmokeLog(normal, token, "shipment-control")).toThrow(/contradict/);
+		expect(() => verifySmokeLog(uninstall, token, "shipment-uninstall")).toThrow(/contradict/);
+	});
+	it("rejects delayed duplication despite the exact immediate uninstall return", () => {
+		const duplicated = shipmentTrace(false, rows => rows.map(row => row[0] === "delayed_workshop" || row[0] === "delayed_total" ? [row[0], row[1], row[2] + 1] : row));
+		expect(() => verifySmokeLog(duplicated, token, "shipment-uninstall")).toThrow(/contradict/);
+	});
+	it.each(["source_seeded", "immediate_source_remaining", "immediate_flags", "delayed_pending", "delayed_total", "delayed_stopped"])("rejects absent %s evidence with contiguous sequence and successful terminal rows", missing => {
+		const insufficient = shipmentTrace(false, rows => rows.filter(([check]) => check !== missing));
+		expect(() => verifySmokeLog(insufficient, token, "shipment-uninstall")).toThrow();
+	});
+	it("checks exact post-load shipment counts from both real-load case IDs", () => {
+		const rows = syntheticRows("lifecycle");
+		for (const id of ["lifecycle_load_reinitialize", "lifecycle_load_scheduler"]) {
+			const movedToPlayer = rows.map(row => row.includes(`case=${id} check=shipment_player`) ? row.replace("after=17", "after=18") : row);
+			expect(() => verifySmokeLog(syntheticTrace(movedToPlayer), token, "lifecycle")).toThrow(/contradict/);
+		}
 	});
 });

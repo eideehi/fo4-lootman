@@ -77,11 +77,14 @@ function verifyV2(attempt: Row[], expectedToken: string, expectedSuite: string):
 	requireRow(0, { event: "start", suite: expectedSuite, catalog: SMOKE_CATALOG_VERSION, cases: String(cases.length) });
 	let index = 1;
 	for (const entry of cases) {
+		const readings = entry.consistent ? new Map<string, number>() : undefined;
 		for (const check of entry.checks) {
 			const row = requireRow(index++, { event: "observe", case: entry.id, check: check.id }, ["before", "after"]);
 			const before = decimalReading(row.before), after = decimalReading(row.after);
 			if (!matchesCheck(check, before, after)) throw new Error(`Observed evidence contradicts ${entry.id}/${check.id}`);
+			readings?.set(check.id, after);
 		}
+		if (readings && !entry.consistent?.(readings)) throw new Error(`Inconsistent observations for ${entry.id}`);
 		requireRow(index++, { event: "result", case: entry.id, status: "PASS" });
 	}
 	requireRow(index++, { event: "cleanup", status: "PASS", restored: "1" });
@@ -105,7 +108,7 @@ function matchesCheck(check: SmokeCheck, before: number, after: number): boolean
 	switch (check.op) {
 		case "eq": case "delta": return Math.abs(value - check.expected) <= tolerance;
 		case "gte": return value >= check.expected - tolerance;
-		case "lte": return value <= check.expected + tolerance;
+		case "lte": return value <= check.expected + tolerance && (check.minimum === undefined || value >= check.minimum - tolerance);
 		default: throw new Error("Unknown host smoke predicate");
 	}
 }

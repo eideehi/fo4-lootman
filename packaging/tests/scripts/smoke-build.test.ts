@@ -103,10 +103,53 @@ describe("full smoke build and source boundaries (not gameplay evidence)", () =>
   expect(body("WaitUtility")).toContain("mcmQuest.IsBusyUtility");
   expect(body("ScrapCase")).toContain("ScrapInventoryItemsWithResults(source, destination, filter)");
   expect(body("ScrapCase")).toContain("ResultCount(result, steel) == expectedSteel");
-  expect(body("LifecycleCase")).toContain("While (!sawLoad");
+  expect(body("LifecycleCase")).toContain("verified = WaitForCheckpoint(");
+  expect(body("WaitForCheckpoint")).toContain("While (running && !sawLoad");
   expect(runner).toContain("Event Actor.OnPlayerLoadGame");
-  expect(body("WorkshopCase")).toContain('Observe("steel", beforeSteel, afterSteel, -2.0, true)');
+  expect(body("WorkshopCraftingCase")).toContain('Observe("steel", beforeSteel, afterSteel, -2.0, true)');
   expect(body("OutdoorCase")).toContain("target.GetParentCell() != player.GetParentCell()");
   expect(runner).toContain("Event OnTimer(int aiTimerID)");
+ });
+ it("runs ordinary delivery and immediately invokes terminal uninstall for the same shipment stimulus", () => {
+  const shipment = body("ShipmentCase"), burst = body("ShipmentBurstCase"), lifecycle = body("LifecycleCase");
+  expect(shipment).toContain('shipmentSource = Spawn(LTMN2:SmokeData.Item("container"))');
+  expect(shipment).toContain("shipmentSource.AddItem(shipment, count, true)");
+  expect(shipment).toContain("mcmQuest.ExecuteLooting()");
+  expect(burst).toContain('receipts[i] = WorldSource("shipment", 48.0 + i * 24.0)');
+  expect(burst).toMatch(/If \(uninstall\)\s+systemQuest\.Looting\(true\)\s+mcmQuest\.Uninstall\(\)\s+int\[\] immediate = ReadShipmentInventories\(shipment\)/);
+  expect(burst).toMatch(/Else\s+systemQuest\.Looting\(true\)\s+WaitForShipmentDelivery\(shipment, count\)/);
+  expect(burst.indexOf("Utility.Wait(2.0)")).toBeLessThan(burst.indexOf("int[] delayed = ReadShipmentInventories(shipment)"));
+  expect(burst).toContain('Observe("immediate_flags", 0.0, UninstallFlagsSet() As Int, 1.0)');
+  expect(burst.indexOf("UninstallCompleted()")).toBeGreaterThan(burst.indexOf("Utility.Wait(2.0)"));
+  for (const quest of ["systemQuest", "settings", "mcmQuest"]) expect(body("UninstallCompleted")).toContain(quest + ".IsStopped()");
+  expect(burst).not.toMatch(/CleanCase\(|SetLogLevel\(|ExecutePass\(/);
+  expect(burst).toContain('"run=" + token');
+  expect(body("WaitForShipmentDelivery")).toContain("Utility.GetCurrentRealTime() < until");
+  expect(lifecycle).toContain('shipmentSource = WorldSource("shipment")');
+  expect(lifecycle).toContain("mcmQuest.ExecuteLooting()");
+  for (const suite of ["lifecycle", "shipment-control", "shipment-uninstall"]) expect(body("UsesFixtureRoom")).toContain(`suite == "${suite}"`);
+ });
+ it("observes real workshop overweight before repicking the same item and keeps mixed pickup timer-driven", () => {
+  const capacity = body("WorkshopOverweightSwitchCase"), mixed = body("AutomaticMixedRound"), mixedCase = body("AutomaticMixedCase");
+  expect(capacity.indexOf("supply.AddItem(sample, 2, true)")).toBeLessThan(capacity.indexOf("systemQuest.Update()"));
+  expect(capacity.indexOf("systemQuest.Update()")).toBeLessThan(capacity.indexOf('Observe("overweight_after_update"'));
+  expect(capacity.match(/systemQuest\.Looting\(true\)/g)).toHaveLength(2);
+  expect(capacity.match(/Remaining\(sampleSource, "ingredient"\)/g)).toHaveLength(2);
+  expect(capacity).not.toMatch(/settings\.IsOverweight\s*=(?!=)|SetBool\("EnableCarryWeightLimit", false\)/);
+  expect(mixedCase).toContain('PutBool("EnableObjectLootingOfARMO", false)');
+  expect(mixedCase).toContain('PutBool("EnableInventoryLootingOfARMO", false)');
+  expect(mixed).toContain("chestOne.AddItem(armorItem, 1, true)");
+  expect(mixed).toContain('Observe(prefix + "chest_armor_remaining", 0.0, chestOne.GetItemCount(armorItem), 1.0)');
+  expect(mixedCase.match(/AutomaticMixedRound\("(?:first|second)_"\)/g)).toHaveLength(2);
+  expect(mixed).toContain("systemQuest.ResetLootingTimer()");
+  expect(mixed).not.toMatch(/ExecutePass\(|ExecuteLooting\(|systemQuest\.Looting\(|player\.MoveTo\(/);
+ });
+ it("only sends absolute boolean assignments to settings supported by Config.SetBool", () => {
+  const config = fs.readFileSync("papyrus/Scripts/Source/User/LTMN2/Config.psc", "utf8");
+  const writer = config.split("bool Function WriteSettableBool(")[1].split("EndFunction")[0];
+  const settable = new Set([...writer.matchAll(/id == "([A-Za-z0-9_]+)"/g)].map(match => match[1]));
+  for (const [, name] of runner.matchAll(/LTMN2:Config\.SetBool\("([^"]+)"/g)) {
+   expect(settable.has(name), name).toBe(true);
+  }
  });
 });

@@ -8,7 +8,7 @@ import { prepareF4SEOverlay } from "./compile-papyrus.js";
 import { runWindowsExe } from "./windows-exec.js";
 import { toWindowsPath } from "./windows-path.js";
 import { writeVerifiedPlugin } from "./plugin-bytes.js";
-import { buildSmokeFixture, verifySmokeFixture, SMOKE_IDS, SMOKE_PLUGIN, SMOKE_SPECIMENS } from "./smoke-fixture.js";
+import { buildSmokeFixture, verifySmokeFixture, SMOKE_IDS, SMOKE_PLUGIN, SMOKE_SPECIMENS, SMOKE_STRESS_ITEM_COUNT } from "./smoke-fixture.js";
 
 import { SMOKE_CATALOG_VERSION, SMOKE_SCENARIOS, SMOKE_SUITE_NAMES, SMOKE_BOOL_SETTINGS, SMOKE_FLOAT_SETTINGS, SMOKE_INT_SETTINGS } from "./smoke-catalog.js";
 
@@ -24,6 +24,8 @@ export function smokeProject(flags: string, output: string, imports: string[]): 
 export function smokeDataSource(): string {
  const dispatch = (name: string, type: string, values: readonly (string | number)[], fallback: string): string => `${type} Function ${name}(int index) global\n${values.map((value, i) => `    ${i ? "ElseIf" : "If"} (index == ${i})\n        Return ${typeof value === "string" ? JSON.stringify(value) : value}`).join("\n")}\n    EndIf\n    Return ${fallback}\nEndFunction\n`;
  const chunks = ["Scriptname LTMN2:SmokeData native hidden\n; Generated from the host catalog. Do not edit generated build output.\n"];
+ chunks.push(`int Function StressItemCount() global\n    Return ${SMOKE_STRESS_ITEM_COUNT}\nEndFunction\n`);
+ chunks.push(`Form Function StressItem(int index) global\n    Return Game.GetFormFromFile(${SMOKE_IDS.stressPencil} + index, "${SMOKE_PLUGIN}")\nEndFunction\n`);
  for (const [name, key] of [["CaseId", "id"], ["Kind", "kind"], ["Specimen", "specimen"], ["Setting", "setting"]] as const) chunks.push(dispatch(name, "string", SMOKE_SCENARIOS.map(test => test[key]), '""'));
  chunks.push(dispatch("SpecimenName", "string", Object.keys(SMOKE_SPECIMENS), '""'));
  chunks.push(dispatch("Value", "int", SMOKE_SCENARIOS.map(test => test.value), "-1"));

@@ -4,8 +4,9 @@ import { walkTopLevelGroups } from "./plugin-bytes.js";
 export const SMOKE_PLUGIN = "LootMan-Smoke.esp";
 export const SMOKE_IDS = {
 	cell: 0x800, runner: 0x801, entry: 0x802, pencil: 0x803,
-	secondPencil: 0x804, container: 0x805, containerBase: 0x806, activatorBase: 0x807, excludedList: 0x808, excludedKeyword: 0x809, scrapComponent: 0x80a, weaponRecipe: 0x80b, armorRecipe: 0x80c, geometry: 0x900,
+	secondPencil: 0x804, container: 0x805, containerBase: 0x806, activatorBase: 0x807, excludedList: 0x808, excludedKeyword: 0x809, scrapComponent: 0x80a, weaponRecipe: 0x80b, armorRecipe: 0x80c, geometry: 0x900, stressPencil: 0xa00,
 } as const;
+export const SMOKE_STRESS_ITEM_COUNT = 512;
 export const SMOKE_CASES = ["loose_pickup", "container_pickup", "repeat_no_duplicate"] as const;
 
 /** Script-free fixture clones preserve master classification keywords without changing vanilla forms. */
@@ -26,6 +27,7 @@ export const SMOKE_SPECIMENS = {
  featured: [0x83a, 0x59af8, "MISC", "Pencil"], unscrappable: [0x83b, 0x59af8, "MISC", "Pencil"],
  scrap_weapon: [0x83c, 0x4822, "WEAP", "10mm"], scrap_armor: [0x83d, 0x7b9c6, "ARMO", "Armor_Leather_Torso"],
  nameless: [0x83e, 0x59af8, "MISC", "Pencil"], nonplayable: [0x83f, 0x59af8, "MISC", "Pencil"], protected_container: [0x840, 0x1d0fb, "CONT", "DN156_StarlightFootLocker01"],
+ featured_bobblehead: [0x841, 0x178b63, "MISC", "BobbleHead_Strength"],
 } as const;
 
 interface Subrecord { signature: string; data: Buffer }
@@ -166,6 +168,14 @@ export function buildSmokeFixture(master: Buffer): Buffer {
 			else subs.splice(Math.max(1, subs.findIndex(s => s.signature === "DATA")), 0, { signature: "KSIZ", data: uint(1) }, { signature: "KWDA", data: newKeywords });
 		}
 		extras.push({ signature, bytes: record(signature, form(id), subs.map(s => sub(s.signature, s.data)), name === "nonplayable" ? 4 : 0) });
+		if (name === "pencil") {
+			const pencilData = subs.filter(s => s.signature !== "EDID").map(s => sub(s.signature, s.data));
+			for (let i = 0; i < SMOKE_STRESS_ITEM_COUNT; i++) {
+				const id = form(SMOKE_IDS.stressPencil + i);
+				const edid = sub("EDID", text(`LTMN_SmokeStressPencil${i}`));
+				extras.push({ signature: "MISC", bytes: record("MISC", id, [edid, ...pencilData]) });
+			}
+		}
 	}
 	// A script-only deterministic producer: OnActivate adds exactly one cap to its actual activator.
 	const acti = donor(0x3000c, "ACTI", "loot_capsStash_tin");
@@ -197,7 +207,7 @@ export function buildSmokeFixture(master: Buffer): Buffer {
 	const children = group(form(SMOKE_IDS.cell), 6, [group(form(SMOKE_IDS.cell), 8, [runner]), group(form(SMOKE_IDS.cell), 9, temporary)]);
 	const cellGroup = group("CELL", 0, [group(SMOKE_IDS.cell % 10, 2, [group(Math.floor(SMOKE_IDS.cell / 10) % 10, 3, [cellRecord, children])])]);
 	// xEdit GetCountedRecordCount includes each GRUP and excludes only TES4.
-	const hedr = Buffer.alloc(12); hedr.writeFloatLE(1); hedr.writeUInt32LE(3 + temporary.length + extras.length + 7 + new Set(extras.map(e => e.signature)).size - 1, 4); hedr.writeUInt32LE(next, 8);
+	const hedr = Buffer.alloc(12); hedr.writeFloatLE(1); hedr.writeUInt32LE(3 + temporary.length + extras.length + 7 + new Set(extras.map(e => e.signature)).size - 1, 4); hedr.writeUInt32LE(SMOKE_IDS.stressPencil + SMOKE_STRESS_ITEM_COUNT, 8);
 	const header = record("TES4", 0, [sub("HEDR", hedr), sub("CNAM", text("LootMan developer smoke fixture")), ...["Fallout4.esm", "LootMan.esp"].flatMap(name => [sub("MAST", text(name)), sub("DATA", Buffer.alloc(8))])]);
 	const output = Buffer.concat([header, group("CONT", 0, [cont, ...extras.filter(e => e.signature === "CONT").map(e => e.bytes)]), ...[...new Set(extras.map(e => e.signature))].filter(sig => sig !== "CONT").map(sig => group(sig, 0, extras.filter(e => e.signature === sig).map(e => e.bytes))), cellGroup]);
 	verifySmokeFixture(output);
@@ -205,15 +215,30 @@ export function buildSmokeFixture(master: Buffer): Buffer {
 }
 
 export function verifySmokeFixture(bytes: Buffer): void {
-	const { records, groups } = readPluginLayout(bytes), ids = new Set<number>();
+	const { records, groups } = readPluginLayout(bytes), byId = new Map<number, PluginRecord & { subs: Subrecord[] }>();
 	if (records[0].signature !== "TES4" || records[0].flags !== 0) throw new Error("Smoke must be an ordinary nonlocalized ESP");
 	const header = readSubrecords(records[0]);
 	const masters = header.filter(s => s.signature === "MAST").map(s => s.data.toString("utf8"));
 	if (masters.join("|") !== "Fallout4.esm\0|LootMan.esp\0") throw new Error("Wrong smoke masters");
-	if (header.find(s => s.signature === "HEDR")?.data.readUInt32LE(4) !== records.length - 1 + groups) throw new Error("Wrong HEDR record count");
+	const hedr = header.find(s => s.signature === "HEDR")?.data;
+	if (hedr?.readUInt32LE(4) !== records.length - 1 + groups) throw new Error("Wrong HEDR record count");
 	for (const r of records.slice(1)) {
-		if (r.formId >>> 24 !== 2 || ids.has(r.formId)) throw new Error("Smoke contains an override or duplicate ID");
-		ids.add(r.formId); readSubrecords(r);
+		if (r.formId >>> 24 !== 2 || byId.has(r.formId)) throw new Error("Smoke contains an override or duplicate ID");
+		byId.set(r.formId, { ...r, subs: readSubrecords(r) });
 	}
-	for (const id of Object.values(SMOKE_IDS).filter(id => id !== SMOKE_IDS.geometry)) if (!ids.has(form(id))) throw new Error("Missing smoke fixture record");
+	for (const id of Object.values(SMOKE_IDS).filter(id => id !== SMOKE_IDS.geometry)) if (!byId.has(form(id))) throw new Error("Missing smoke fixture record");
+	const nextLocalId = Math.max(...byId.keys()) - form(0) + 1;
+	if (hedr.readUInt32LE(8) !== nextLocalId) throw new Error("Wrong HEDR next ID");
+	const pencil = byId.get(form(SMOKE_SPECIMENS.pencil[0]));
+	const pencilComponents = pencil?.subs.find(s => s.signature === "CVPA");
+	if (!pencilComponents) throw new Error("Missing pencil components");
+	for (let i = 0; i < SMOKE_STRESS_ITEM_COUNT; i++) {
+		const clone = byId.get(form(SMOKE_IDS.stressPencil + i));
+		if (clone?.signature !== "MISC" || clone.flags !== 0) throw new Error("Missing or invalid stress pencil");
+		const subs = clone.subs;
+		if (subs.some(s => ["VMAD", "OBTE"].includes(s.signature)) ||
+			!subs.find(s => s.signature === "CVPA")?.data.equals(pencilComponents.data)) {
+			throw new Error("Stress pencil must be script-free and preserve pencil components");
+		}
+	}
 }

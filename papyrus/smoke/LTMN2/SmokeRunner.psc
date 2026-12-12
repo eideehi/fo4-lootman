@@ -84,7 +84,7 @@ Function Begin(string runToken, string requestedSuite = "all")
         Debug.Notification("LootMan smoke could not open its user log.")
         Return
     EndIf
-    Emit("event=start suite=" + suite + " catalog=full-1 cases=" + required)
+    Emit("event=start suite=" + suite + " catalog=full-2 cases=" + required)
     If (used || token == "" || required <= 0)
         Finish(false, "used_empty_token_or_unknown_suite")
         Return
@@ -644,22 +644,174 @@ Function RangeCase(int mode)
 EndFunction
 
 Function DeliveryCase(int mode)
-    string specimen = "pencil"
     receiver = player
     If (mode != 0)
         receiver = settings.LootManWorkshopRef
     EndIf
-    If (mode >= 2)
-        specimen = "shipment"
-    EndIf
-    output = OutputFor(specimen)
+    output = OutputFor("pencil")
     firstBefore = receiver.GetItemCount(output)
-    LTMN2:Config.SetBool("LootIsDeliverToPlayer", mode == 0 || mode == 3)
-    target = WorldSource(specimen)
+    LTMN2:Config.SetBool("LootIsDeliverToPlayer", mode == 0)
+    target = WorldSource("pencil")
     ExecutePass()
     Observe("received", firstBefore, receiver.GetItemCount(output), 1.0, true)
-    Observe("source_remaining", 0.0, Remaining(target, specimen), 0.0)
+    Observe("source_remaining", 0.0, Remaining(target, "pencil"), 0.0)
     Observe("pending", 0.0, settings.LootManRef.GetItemCount(output), 0.0)
+EndFunction
+
+bool Function LocalSourceReady(ObjectReference ref)
+    Return ref && !Consumed(ref) && ref.GetParentCell() == player.GetParentCell() && ref.GetDistance(player) < settings.LootingRange * 100.0
+EndFunction
+
+bool Function ShipmentReady(Form shipment, bool toPlayer, bool requireUninstallReady = false)
+    bool readyForPass = Ready() && shipment && settings.ShipmentItemList && settings.ShipmentItemList.HasForm(shipment)
+    readyForPass = readyForPass && !settings.EnableLootMan && !settings.EnableCarryWeightLimit && settings.LootIsDeliverToPlayer == toPlayer
+    readyForPass = readyForPass && mcmQuest.IsIdleUtility && !mcmQuest.IsBusyUtility && mcmQuest.IsRunning() && settings.IsRunning() && systemQuest.IsRunning()
+    readyForPass = readyForPass && settings.LootManRef.GetItemCount() == 0 && settings.LootManWorkshopRef.GetItemCount() == 0
+    If (requireUninstallReady)
+        readyForPass = readyForPass && settings.IsNotUninstalled
+    EndIf
+    Return readyForPass
+EndFunction
+
+int[] Function ReadShipmentInventories(Form shipment)
+    int[] counts = new int[3]
+    counts[0] = player.GetItemCount(shipment)
+    counts[1] = settings.LootManRef.GetItemCount(shipment)
+    counts[2] = settings.LootManWorkshopRef.GetItemCount(shipment)
+    Return counts
+EndFunction
+
+Function ObserveShipmentInventories(string prefix, int[] before, int[] after, int playerGain, int workshopGain, string workshopCheck = "workshop")
+    Observe(prefix + "player", before[0], after[0], playerGain, true)
+    Observe(prefix + "pending", before[1], after[1], 0.0)
+    Observe(prefix + workshopCheck, before[2], after[2], workshopGain, true)
+    Observe(prefix + "total", before[0] + before[1] + before[2], after[0] + after[1] + after[2], playerGain + workshopGain, true)
+EndFunction
+
+Function WaitForShipmentDelivery(Form shipment, int count)
+    float until = Utility.GetCurrentRealTime() + 6.0
+    While (Utility.GetCurrentRealTime() < until && (settings.LootManWorkshopRef.GetItemCount(shipment) != count || settings.LootManRef.GetItemCount(shipment) != 0))
+        Utility.Wait(0.15)
+    EndWhile
+EndFunction
+
+Function ShipmentCase(int mode)
+    Form shipment = LTMN2:SmokeData.Item("shipment")
+    bool toPlayer = mode % 2 == 1
+    bool fromContainer = mode >= 2
+    int count = 1
+    ObjectReference shipmentSource
+    LTMN2:Config.SetBool("LootIsDeliverToPlayer", toPlayer)
+    If (fromContainer)
+        count = 3
+        shipmentSource = Spawn(LTMN2:SmokeData.Item("container"))
+        If (shipmentSource)
+            shipmentSource.AddItem(shipment, count, true)
+            shipmentSource.EnableNoWait()
+        EndIf
+    Else
+        shipmentSource = WorldSource("shipment")
+    EndIf
+    Utility.Wait(0.35)
+    Observe("ready", 0.0, (ShipmentReady(shipment, toPlayer) && LocalSourceReady(shipmentSource)) As Int, 1.0)
+    int sourceBefore = 0
+    If (fromContainer && shipmentSource)
+        sourceBefore = shipmentSource.GetItemCount(shipment)
+    ElseIf (!fromContainer)
+        sourceBefore = Remaining(shipmentSource, "shipment") As Int
+    EndIf
+    Observe("source_seeded", 0.0, sourceBefore, count)
+    If (!caseHealthy)
+        Return
+    EndIf
+    int[] before = ReadShipmentInventories(shipment)
+    mcmQuest.ExecuteLooting()
+    WaitForShipmentDelivery(shipment, count)
+    ObserveShipmentInventories("", before, ReadShipmentInventories(shipment), 0, count, "received")
+    Utility.Wait(2.0)
+    int remaining = Remaining(shipmentSource, "shipment") As Int
+    If (fromContainer)
+        remaining = shipmentSource.GetItemCount(shipment)
+    EndIf
+    Observe("source_remaining", sourceBefore, remaining, 0.0)
+    ObserveShipmentInventories("delayed_", before, ReadShipmentInventories(shipment), 0, count)
+EndFunction
+
+int Function RemainingShipments(ObjectReference[] receipts)
+    int count = 0
+    int i = 0
+    While (i < receipts.Length)
+        If (!Consumed(receipts[i]))
+            count += 1
+        EndIf
+        i += 1
+    EndWhile
+    Return count
+EndFunction
+
+bool Function UninstallFlagsSet()
+    Return settings.IsUninstalled && settings.IsNotInstalled && settings.IsNotInitialized && !settings.IsInstalled && !settings.IsInitialized && !settings.IsNotUninstalled
+EndFunction
+
+bool Function UninstallCompleted()
+    Return UninstallFlagsSet() && systemQuest.IsStopped() && settings.IsStopped() && mcmQuest.IsStopped()
+EndFunction
+
+Function ShipmentBurstCase(bool uninstall)
+    Form shipment = LTMN2:SmokeData.Item("shipment")
+    ObjectReference[] receipts = new ObjectReference[6]
+    int count = receipts.Length
+    int i = 0
+    While (i < count)
+        receipts[i] = WorldSource("shipment", 48.0 + i * 24.0)
+        i += 1
+    EndWhile
+    Utility.Wait(0.35)
+    bool readyForPass = ShipmentReady(shipment, true, uninstall) && LTMN2:LootMan.GetLogLevel() <= 2
+    i = 0
+    While (i < count)
+        readyForPass = LocalSourceReady(receipts[i]) && readyForPass
+        i += 1
+    EndWhile
+    Observe("ready", 0.0, readyForPass As Int, 1.0)
+    int sourceBefore = RemainingShipments(receipts)
+    Observe("source_seeded", 0.0, sourceBefore, count)
+    If (!caseHealthy)
+        Return
+    EndIf
+    int[] before = ReadShipmentInventories(shipment)
+    string marker = "run=" + token + " suite=" + suite + " case=" + caseId + " item=" + LTMN2:LootMan.GetHexID(shipment) + " count=" + count
+    LTMN2:LootMan.LogEvent("smoke", "shipment_pass_begin", marker)
+    float started = Utility.GetCurrentRealTime()
+    If (uninstall)
+        systemQuest.Looting(true)
+        mcmQuest.Uninstall()
+        int[] immediate = ReadShipmentInventories(shipment)
+        int immediateRemaining = RemainingShipments(receipts)
+        LTMN2:LootMan.LogEvent("smoke", "shipment_uninstall_returned", marker)
+        Observe("immediate_source_remaining", sourceBefore, immediateRemaining, 0.0)
+        ObserveShipmentInventories("immediate_", before, immediate, count, 0)
+        Observe("immediate_flags", 0.0, UninstallFlagsSet() As Int, 1.0)
+    Else
+        systemQuest.Looting(true)
+        WaitForShipmentDelivery(shipment, count)
+        int[] settled = ReadShipmentInventories(shipment)
+        LTMN2:LootMan.LogEvent("smoke", "shipment_control_settled", marker)
+        Observe("settled_source_remaining", sourceBefore, RemainingShipments(receipts), 0.0)
+        ObserveShipmentInventories("settled_", before, settled, 0, count)
+    EndIf
+    Utility.Wait(2.0)
+    int[] delayed = ReadShipmentInventories(shipment)
+    int delayedRemaining = RemainingShipments(receipts)
+    LTMN2:LootMan.LogEvent("smoke", "shipment_delayed_sample", marker)
+    Observe("delayed_source_remaining", sourceBefore, delayedRemaining, 0.0)
+    If (uninstall)
+        ObserveShipmentInventories("delayed_", before, delayed, count, 0)
+        Observe("delayed_stopped", 0.0, UninstallCompleted() As Int, 1.0)
+    Else
+        ObserveShipmentInventories("delayed_", before, delayed, 0, count)
+    EndIf
+    Observe("elapsed", 0.0, Utility.GetCurrentRealTime() - started, 0.0, false, 1)
 EndFunction
 
 Function LockCase(int mode)
@@ -803,6 +955,130 @@ Function CapacityCase(int mode)
     ControlAfterPositivePhase()
 EndFunction
 
+Function WorkshopOverweightSwitchCase()
+    Form sample = LTMN2:SmokeData.Item("ingredient")
+    ObjectReference pending = settings.LootManRef
+    ObjectReference supply = settings.LootManWorkshopRef
+    LTMN2:Config.SetBool("LootIsDeliverToPlayer", false)
+    LTMN2:Config.SetBool("EnableCarryWeightLimit", true)
+    LTMN2:Config.SetInt("CarryWeight", 1)
+    ; Keep automatic passes outside the measured window. Update needs EnableLootMan.
+    LTMN2:Config.SetFloat("WorkerInvokeInterval", 30.0)
+    supply.AddItem(sample, 2, true)
+    Observe("overweight_before", 0.0, settings.IsOverweight As Int, 0.0)
+    Observe("workshop_excess", 0.0, supply.GetInventoryWeight() - settings.CarryWeight, 1.0)
+    LTMN2:Config.SetBool("EnableLootMan", true)
+    systemQuest.Update()
+    LTMN2:Config.SetBool("EnableLootMan", false)
+    Observe("overweight_after_update", 0.0, settings.IsOverweight As Int, 1.0)
+
+    ObjectReference sampleSource = WorldSource("ingredient")
+    Utility.Wait(0.35)
+    Observe("source_ready", 0.0, LocalSourceReady(sampleSource) As Int, 1.0)
+    If (!caseHealthy)
+        Return
+    EndIf
+    int playerBefore = player.GetItemCount(sample)
+    int workshopBefore = supply.GetItemCount(sample)
+    Observe("pending_before", 0.0, pending.GetItemCount(), 0.0)
+    float started = Utility.GetCurrentRealTime()
+    systemQuest.Looting(true)
+    Utility.Wait(0.8)
+    Observe("blocked_remaining", 0.0, Remaining(sampleSource, "ingredient"), 1.0)
+    Observe("blocked_player", playerBefore, player.GetItemCount(sample), 0.0, true)
+    Observe("blocked_workshop", workshopBefore, supply.GetItemCount(sample), 0.0, true)
+    Observe("blocked_pending", 0.0, pending.GetItemCount(), 0.0)
+
+    float room = player.GetValue(carryAV) - player.GetInventoryWeight() - pending.GetInventoryWeight()
+    player.SetValue(carryAV, player.GetBaseValue(carryAV) + 5.0 - room)
+    LTMN2:Config.SetBool("LootIsDeliverToPlayer", true)
+    Observe("player_mode_limit", 0.0, (settings.LootIsDeliverToPlayer && settings.EnableCarryWeightLimit) As Int, 1.0)
+    Observe("player_room", 0.0, player.GetValue(carryAV) - player.GetInventoryWeight() - pending.GetInventoryWeight(), 1.0, false, 1)
+    systemQuest.Looting(true)
+    Utility.Wait(0.35)
+    Observe("collected_pending", 0.0, pending.GetItemCount(sample), 1.0)
+    systemQuest.DeliverLootManInventory()
+    Utility.Wait(0.2)
+    Observe("released_remaining", 0.0, Remaining(sampleSource, "ingredient"), 0.0)
+    Observe("released_player", playerBefore, player.GetItemCount(sample), 1.0, true)
+    Observe("released_workshop", workshopBefore, supply.GetItemCount(sample), 0.0, true)
+    Observe("released_pending", 0.0, pending.GetItemCount(), 0.0)
+    Observe("workshop_excess_after", 0.0, supply.GetInventoryWeight() - settings.CarryWeight, 1.0)
+    Observe("elapsed", 0.0, Utility.GetCurrentRealTime() - started, 0.0, false, 1)
+EndFunction
+
+Function AutomaticMixedRound(string prefix)
+    Form pencil = LTMN2:SmokeData.Item("pencil")
+    Form water = LTMN2:SmokeData.Item("water")
+    Form ingredientItem = LTMN2:SmokeData.Item("ingredient")
+    Form armorItem = LTMN2:SmokeData.Item("armor")
+    ObjectReference looseOne = WorldSource("pencil", 48.0)
+    ObjectReference looseTwo = WorldSource("pencil", 72.0)
+    ObjectReference looseThree = WorldSource("pencil", 96.0)
+    ObjectReference keptArmor = WorldSource("armor", 120.0)
+    ObjectReference chestOne = Spawn(LTMN2:SmokeData.Item("container"), 144.0)
+    ObjectReference chestTwo = Spawn(LTMN2:SmokeData.Item("container"), 168.0)
+    ObjectReference corpse = WorldSource("actor", 192.0)
+    If (!chestOne || !chestTwo || !corpse)
+        caseHealthy = false
+        Return
+    EndIf
+    chestOne.AddItem(water, 2, true)
+    chestOne.AddItem(armorItem, 1, true)
+    chestTwo.AddItem(water, 2, true)
+    chestOne.EnableNoWait()
+    chestTwo.EnableNoWait()
+    corpse.RemoveAllItems(quarantine, true)
+    corpse.AddItem(ingredientItem, 2, true)
+
+    Utility.Wait(0.35)
+    bool readyForPass = LocalSourceReady(looseOne) && LocalSourceReady(looseTwo) && LocalSourceReady(looseThree) && LocalSourceReady(keptArmor)
+    Actor deadActor = corpse As Actor
+    readyForPass = readyForPass && LocalSourceReady(chestOne) && LocalSourceReady(chestTwo) && LocalSourceReady(corpse) && deadActor.IsDead()
+    readyForPass = readyForPass && !settings.EnableLootMan && !settings.EnableObjectLootingOfARMO && !settings.EnableInventoryLootingOfARMO
+    readyForPass = readyForPass && settings.LootManRef.GetItemCount() == 0 && settings.LootManWorkshopRef.GetItemCount() == 0
+    Observe(prefix + "ready", 0.0, readyForPass As Int, 1.0)
+    Observe(prefix + "first_chest_seeded", 0.0, chestOne.GetItemCount(water), 2.0)
+    Observe(prefix + "chest_armor_seeded", 0.0, chestOne.GetItemCount(armorItem), 1.0)
+    Observe(prefix + "second_chest_seeded", 0.0, chestTwo.GetItemCount(water), 2.0)
+    Observe(prefix + "corpse_seeded", 0.0, corpse.GetItemCount(ingredientItem), 2.0)
+    If (!caseHealthy)
+        Return
+    EndIf
+
+    int pencilBefore = player.GetItemCount(pencil)
+    int waterBefore = player.GetItemCount(water)
+    int ingredientBefore = player.GetItemCount(ingredientItem)
+    int armorBefore = player.GetItemCount(armorItem)
+    float started = Utility.GetCurrentRealTime()
+    LTMN2:Config.SetBool("EnableLootMan", true)
+    systemQuest.ResetLootingTimer()
+    Utility.Wait(4.0)
+    LTMN2:Config.SetBool("EnableLootMan", false)
+    Observe(prefix + "elapsed", 0.0, Utility.GetCurrentRealTime() - started, 0.0, false, 1)
+    Observe(prefix + "pencils", pencilBefore, player.GetItemCount(pencil), 3.0, true)
+    Observe(prefix + "water", waterBefore, player.GetItemCount(water), 4.0, true)
+    Observe(prefix + "ingredients", ingredientBefore, player.GetItemCount(ingredientItem), 2.0, true)
+    Observe(prefix + "armor", armorBefore, player.GetItemCount(armorItem), 0.0, true)
+    Observe(prefix + "loose_remaining", 0.0, Remaining(looseOne, "pencil") + Remaining(looseTwo, "pencil") + Remaining(looseThree, "pencil"), 0.0)
+    Observe(prefix + "first_chest_remaining", 0.0, chestOne.GetItemCount(water), 0.0)
+    Observe(prefix + "chest_armor_remaining", 0.0, chestOne.GetItemCount(armorItem), 1.0)
+    Observe(prefix + "second_chest_remaining", 0.0, chestTwo.GetItemCount(water), 0.0)
+    Observe(prefix + "corpse_remaining", 0.0, corpse.GetItemCount(ingredientItem), 0.0)
+    Observe(prefix + "armor_remaining", 0.0, Remaining(keptArmor, "armor"), 1.0)
+    Observe(prefix + "pending", 0.0, settings.LootManRef.GetItemCount(), 0.0)
+    Observe(prefix + "workshop", 0.0, settings.LootManWorkshopRef.GetItemCount(), 0.0)
+EndFunction
+
+Function AutomaticMixedCase()
+    PutBool("EnableObjectLootingOfARMO", false)
+    PutBool("EnableInventoryLootingOfARMO", false)
+    AutomaticMixedRound("first_")
+    If (caseHealthy)
+        AutomaticMixedRound("second_")
+    EndIf
+EndFunction
+
 int[] Function NativePass()
     Return LTMN2:LootMan.LootNearbyEnabledReferences(player, settings.LootManRef, settings.ActivatorRef, settings.LootManWorkshopRef, systemQuest.GetEnabledLootingFormTypeMask(), settings.LootableInventoryItemType, false, false, true, settings.BobbyPin, settings.Locksmith01, settings.Locksmith02, settings.Locksmith03, settings.Locksmith04)
 EndFunction
@@ -879,6 +1155,188 @@ Function BudgetCase(int mode)
         i += 1
     EndWhile
     Observe("completed", firstBefore, player.GetItemCount(output), total, true)
+EndFunction
+
+Function FillStressInventory(ObjectReference inventory)
+    int formCount = LTMN2:SmokeData.StressItemCount()
+    int i = 0
+    While (i < formCount)
+        Form pencil = LTMN2:SmokeData.StressItem(i)
+        If (!pencil)
+            caseHealthy = false
+            Return
+        EndIf
+        inventory.AddItem(pencil, 1, true)
+        i += 1
+    EndWhile
+EndFunction
+
+int Function StressFormsWithCount(ObjectReference inventory, int count)
+    int matchingForms = 0
+    int i = 0
+    int formCount = LTMN2:SmokeData.StressItemCount()
+    While (i < formCount)
+        Form pencil = LTMN2:SmokeData.StressItem(i)
+        If (pencil && inventory.GetItemCount(pencil) == count)
+            matchingForms += 1
+        EndIf
+        i += 1
+    EndWhile
+    Return matchingForms
+EndFunction
+
+Function StressDeliveryCase()
+    ObjectReference pending = settings.LootManRef
+    ObjectReference delivered = settings.LootManWorkshopRef
+    int formCount = LTMN2:SmokeData.StressItemCount()
+    LTMN2:Config.SetBool("LootIsDeliverToPlayer", false)
+    FillStressInventory(pending)
+    Observe("source_total", 0.0, pending.GetItemCount(), formCount)
+    Observe("source_forms", 0.0, StressFormsWithCount(pending, 1), formCount)
+    int before = delivered.GetItemCount()
+    Observe("destination_empty", 0.0, before, 0.0)
+    If (!caseHealthy)
+        Return
+    EndIf
+    float started = Utility.GetCurrentRealTime()
+    systemQuest.DeliverLootManInventory()
+    float elapsedMs = (Utility.GetCurrentRealTime() - started) * 1000.0
+    Observe("elapsed_ms", 0.0, elapsedMs, 0.0, false, 1)
+    Observe("source_remaining", 0.0, pending.GetItemCount(), 0.0)
+    Observe("received", before, delivered.GetItemCount(), formCount, true)
+    Observe("received_forms", 0.0, StressFormsWithCount(delivered, 1), formCount)
+EndFunction
+
+Function StressScrapCase()
+    ObjectReference inventory = settings.LootManWorkshopRef
+    Form lead = Game.GetFormFromFile(0xAEC63, "Fallout4.esm")
+    Form wood = Game.GetFormFromFile(0x731A3, "Fallout4.esm")
+    int formCount = LTMN2:SmokeData.StressItemCount()
+    FillStressInventory(inventory)
+    Observe("source_total", 0.0, inventory.GetItemCount(), formCount)
+    Observe("source_forms", 0.0, StressFormsWithCount(inventory, 1), formCount)
+    If (!caseHealthy || !lead || !wood)
+        caseHealthy = false
+        Return
+    EndIf
+    int leadBefore = inventory.GetItemCount(lead)
+    int woodBefore = inventory.GetItemCount(wood)
+    mcmQuest.ScrapItemsFrom = mcmQuest.INVENTORY_LOOTMAN
+    mcmQuest.ScrapItemsType = mcmQuest.SCRAP_ITEM_ALL
+    float started = Utility.GetCurrentRealTime()
+    mcmQuest.ScrapItems()
+    WaitUtility()
+    float elapsedMs = (Utility.GetCurrentRealTime() - started) * 1000.0
+    Observe("elapsed_ms", 0.0, elapsedMs, 0.0, false, 1)
+    Observe("removed_forms", 0.0, StressFormsWithCount(inventory, 0), formCount)
+    Observe("output_total", 0.0, inventory.GetItemCount(), formCount * 2)
+    Observe("lead", leadBefore, inventory.GetItemCount(lead), formCount, true)
+    Observe("wood", woodBefore, inventory.GetItemCount(wood), formCount, true)
+    Observe("busy_started", 0.0, utilityStarted As Int, 1.0)
+    Observe("idle_after", 0.0, utilityFinished As Int, 1.0)
+EndFunction
+
+Function StressScanCase()
+    ; Keep MISC enabled in the inventory mask so the precheck visits each
+    ; pencil before its disabled Other subtype rejects it.
+    PutBool("EnableMISCItemOther", false)
+    LTMN2:Config.SetFloat("LootingTimeBudgetMs", 0.1)
+    LTMN2:Config.SetBool("UseLootingTimeBudget", true)
+    int formCount = LTMN2:SmokeData.StressItemCount()
+    Form boxBase = LTMN2:SmokeData.Item("container")
+    Form pickupItem = LTMN2:SmokeData.Item("key")
+    If (!boxBase || !pickupItem)
+        caseHealthy = false
+        Return
+    EndIf
+    int playerBefore = player.GetItemCount(pickupItem)
+    ObjectReference nearBox = Spawn(boxBase, 48.0)
+    ObjectReference secondBox = Spawn(boxBase, 112.0)
+    ObjectReference pickup = WorldSource("key", 208.0)
+    If (!nearBox || !secondBox || !pickup)
+        caseHealthy = false
+        Return
+    EndIf
+    FillStressInventory(nearBox)
+    FillStressInventory(secondBox)
+    nearBox.EnableNoWait()
+    secondBox.EnableNoWait()
+    Utility.Wait(0.4)
+
+    Cell room = player.GetParentCell()
+    float nearDistance = player.GetDistance(nearBox)
+    float secondDistance = player.GetDistance(secondBox)
+    float pickupDistance = player.GetDistance(pickup)
+    bool boxesReady = !Consumed(nearBox) && !Consumed(secondBox) && !nearBox.IsLocked() && !secondBox.IsLocked()
+    boxesReady = boxesReady && nearBox.GetParentCell() == room && secondBox.GetParentCell() == room && pickup.GetParentCell() == room
+    boxesReady = boxesReady && nearDistance > 0.0 && nearDistance < secondDistance && secondDistance < pickupDistance && pickupDistance < settings.LootingRange * 100.0
+    bool filtersReady = settings.EnableObjectLootingOfCONT && settings.EnableObjectLootingOfKEYM && settings.EnableInventoryLootingOfMISC && !settings.EnableMISCItemOther
+    Observe("boxes_ready", 0.0, boxesReady As Int, 1.0)
+    Observe("filters_ready", 0.0, filtersReady As Int, 1.0)
+    Observe("near_total_before", 0.0, nearBox.GetItemCount(), formCount)
+    Observe("near_forms_before", 0.0, StressFormsWithCount(nearBox, 1), formCount)
+    Observe("second_total_before", 0.0, secondBox.GetItemCount(), formCount)
+    Observe("second_forms_before", 0.0, StressFormsWithCount(secondBox, 1), formCount)
+    Observe("control_consumed_before", 0.0, Consumed(pickup) As Int, 0.0)
+    Observe("control_received_before", playerBefore, player.GetItemCount(pickupItem), 0.0, true)
+    Observe("pending_before", 0.0, settings.LootManRef.GetItemCount(), 0.0)
+    If (!caseHealthy)
+        Return
+    EndIf
+
+    int timeoutsBeforeControl = 0
+    float previousStart = 0.0
+    int passNumber = 1
+    While (passNumber <= 5)
+        string prefix = "pass_" + passNumber + "_"
+        Observe(prefix + "budget_enabled", 0.0, (settings.UseLootingTimeBudget && !settings.EnableLootMan) As Int, 1.0)
+        Observe(prefix + "budget_ms", 0.0, settings.LootingTimeBudgetMs, 0.1)
+        If (!caseHealthy)
+            Return
+        EndIf
+        If (passNumber > 1)
+            float waitFor = previousStart + 10.0 - Utility.GetCurrentRealTime()
+            While (waitFor > 0.0)
+                Utility.Wait(waitFor)
+                waitFor = previousStart + 10.0 - Utility.GetCurrentRealTime()
+            EndWhile
+        EndIf
+        float started = Utility.GetCurrentRealTime()
+        int[] result = NativePass()
+        float elapsedMs = (Utility.GetCurrentRealTime() - started) * 1000.0
+        If (result.Length != 18)
+            caseHealthy = false
+            Return
+        EndIf
+        If (passNumber > 1)
+            float interval = started - previousStart
+            caseHealthy = interval >= 10.0 && caseHealthy
+            Observe(prefix + "interval_seconds", 0.0, interval, 14.99, false, -1)
+        EndIf
+        previousStart = started
+        int timeHit = result[4]
+        systemQuest.DeliverLootManInventory()
+        int received = player.GetItemCount(pickupItem) - playerBefore
+        bool pickupConsumed = Consumed(pickup)
+        If (timeHit == 1 && received == 0 && !pickupConsumed)
+            timeoutsBeforeControl += 1
+        EndIf
+        caseHealthy = timeHit >= 0 && received >= 0 && (pickupConsumed == (received == 1)) && caseHealthy
+        caseHealthy = !Consumed(nearBox) && !Consumed(secondBox) && caseHealthy
+        Observe(prefix + "elapsed_ms", 0.0, elapsedMs, 0.0, false, 1)
+        Observe(prefix + "candidates", 0.0, result[5], 2.0, false, 1)
+        Observe(prefix + "time_hit", 0.0, timeHit, 1.0, false, -1)
+        Observe(prefix + "control_received", 0.0, received, 1.0, false, -1)
+        Observe(prefix + "near_total", 0.0, nearBox.GetItemCount(), formCount)
+        Observe(prefix + "second_total", 0.0, secondBox.GetItemCount(), formCount)
+        passNumber += 1
+    EndWhile
+    Observe("timeouts_before_control", 0.0, timeoutsBeforeControl, 1.0, false, 1)
+    Observe("control_received", playerBefore, player.GetItemCount(pickupItem), 1.0, true)
+    Observe("control_consumed", 0.0, Consumed(pickup) As Int, 1.0)
+    Observe("near_forms_after", 0.0, StressFormsWithCount(nearBox, 1), formCount)
+    Observe("second_forms_after", 0.0, StressFormsWithCount(secondBox, 1), formCount)
+    Observe("pending_after", 0.0, settings.LootManRef.GetItemCount(), 0.0)
 EndFunction
 
 Function MoveCase(string specimen, int mode)
@@ -1134,7 +1592,7 @@ Function ScrapCase(int mode)
     Observe("oracle_matches", 0.0, matches As Int, 1.0)
 EndFunction
 
-Function ConfigCase(int mode)
+Function ConfigCase(int mode, string specimen)
     int verified = 0
     int i = 0
     If (mode == 0 || mode == 1)
@@ -1221,11 +1679,8 @@ Function ConfigCase(int mode)
         int twice = player.GetItemCount(tape)
         verified = (!repeated && twice == once && ((baseline == 0 && granted && once == 1) || (baseline > 0 && !granted && once == baseline))) As Int
     ElseIf (mode == 9)
-        ; Diagnostics must enumerate at least the real smoke room runner and geometry.
-        int rows = LTMN2:LootMan.DumpNearbyObjectDiagnostics(player, "full_smoke")
-        verified = (rows > 0) As Int
-        LTMN2:Utils.CheckEnv()
-        LTMN2:Utils.CheckStatus()
+        DiagnosticCase(specimen)
+        Return
     ElseIf (mode == 10)
         bool original = settings.EnableLootMan
         mcmQuest.ToggleEnableLootMan()
@@ -1234,6 +1689,45 @@ Function ConfigCase(int mode)
         verified = (toggled && settings.EnableLootMan == original) As Int
     EndIf
     Observe("verified", 0.0, verified, 1.0)
+EndFunction
+
+Function DiagnosticCase(string specimen)
+    Form baseForm = LTMN2:SmokeData.Item(specimen)
+    ; Place the specimen near the player so it is among the closest rows in the capped scan.
+    ObjectReference specimenRef = WorldSource(specimen, 24.0)
+    Utility.Wait(0.35)
+    bool present = !Consumed(specimenRef) && specimenRef.GetBaseObject() == baseForm && specimenRef.GetParentCell() == player.GetParentCell()
+    Observe("specimen_present", 0.0, present As Int, 1.0)
+    If (!caseHealthy)
+        Return
+    EndIf
+
+    int previousLevel = LTMN2:LootMan.GetLogLevel()
+    int previousMcmLevel = mcmQuest.LogLevel
+    LTMN2:Config.SetLogLevel(1)
+    Observe("debug_level", previousLevel, LTMN2:LootMan.GetLogLevel(), 1.0)
+    Observe("debug_mcm_level", previousMcmLevel, mcmQuest.LogLevel, 1.0)
+
+    string context = "smoke-" + token
+    string identity = "run=" + token + " context=" + context + " ref=" + LTMN2:LootMan.GetHexID(specimenRef) + " base=" + LTMN2:LootMan.GetHexID(baseForm)
+    LTMN2:LootMan.LogEvent("smoke", "diagnostic_begin", identity)
+    LTMN2:Utils.CheckEnv()
+    LTMN2:Utils.CheckStatus()
+    int rows = LTMN2:LootMan.DumpNearbyObjectDiagnostics(player, context)
+    Observe("diagnostic_rows", 0.0, rows, 1.0, false, 1)
+
+    int before = player.GetItemCount(baseForm)
+    ExecutePass()
+    int after = player.GetItemCount(baseForm)
+    int remaining = Remaining(specimenRef, specimen) As Int
+    Observe("received", before, after, 1.0, true)
+    Observe("source_remaining", 0.0, remaining, 0.0)
+    LTMN2:LootMan.LogEvent("smoke", "diagnostic_end", identity + " received=" + (after - before) + " remaining=" + remaining)
+
+    LTMN2:Config.SetLogLevel(previousLevel)
+    mcmQuest.LogLevel = previousMcmLevel
+    Observe("native_log_level_restored", previousLevel, LTMN2:LootMan.GetLogLevel(), 0.0, true)
+    Observe("mcm_log_level_restored", previousMcmLevel, mcmQuest.LogLevel, 0.0, true)
 EndFunction
 
 bool Function WaitForMenu(string menu, bool open, float seconds = 90.0)
@@ -1293,6 +1787,158 @@ int Function InventoryComponentCount(ObjectReference inventory, Component compon
     Return count
 EndFunction
 
+bool Function ManualWorkshopLinkIntact()
+    Return !settings.AutomaticallyLinkAndUnlinkToWorkshop && !systemQuest.GetAutoLinkedWorkshopLocation() && systemQuest.IsWorkshopLinkedToLootMan(workshopLocation, "smoke_crafting")
+EndFunction
+
+bool Function PrepareManualWorkshopLink()
+    ; The earlier automatic transition leaves a link. Replace it through the public manual action.
+    LTMN2:Config.SetBool("AutomaticallyLinkAndUnlinkToWorkshop", false)
+    systemQuest.UnlinkWorkshopLocation(workshopLocation, "smoke_setup")
+    mcmQuest.ToggleLinkToWorkshop()
+    Observe("manual_link", 0.0, ManualWorkshopLinkIntact() As Int, 1.0)
+    If (!caseHealthy)
+        Return false
+    EndIf
+
+    Location departure = player.GetCurrentLocation()
+    bool left = OperatorStage("Leave this settlement for a different Location with NO workshop, then ContinueRun. Do not visit another settlement.")
+    WorkshopScript arrived = LTMN2:Utils.GetCurrentWorkshop(player)
+    Location away = player.GetCurrentLocation()
+    If (arrived && arrived != workshop)
+        restorationContaminated = true
+    EndIf
+    Observe("left_location", 0.0, (left && departure && away && away != departure && !arrived) As Int, 1.0)
+    Observe("linked_away", 0.0, ManualWorkshopLinkIntact() As Int, 1.0)
+    If (!caseHealthy)
+        Return false
+    EndIf
+
+    bool returned = OperatorStage("Return to the SAME starting Location, then ContinueRun and close the console.")
+    arrived = LTMN2:Utils.GetCurrentWorkshop(player)
+    If (arrived && arrived != workshop)
+        restorationContaminated = true
+    EndIf
+    Observe("returned_location", 0.0, (returned && arrived == workshop && player.GetCurrentLocation() == departure) As Int, 1.0)
+    Observe("linked_on_return", 0.0, ManualWorkshopLinkIntact() As Int, 1.0)
+    Return caseHealthy && WaitForMenu("Console", false)
+EndFunction
+
+bool Function WaitForCheckpoint(string instruction)
+    sawLoad = false
+    RegisterForRemoteEvent(player, "OnPlayerLoadGame")
+    Debug.Notification(instruction)
+    float until = Utility.GetCurrentRealTime() + 180.0
+    While (running && !sawLoad && Utility.GetCurrentRealTime() < until)
+        Utility.WaitMenuMode(0.25)
+    EndWhile
+    UnregisterForRemoteEvent(player, "OnPlayerLoadGame")
+    If (!sawLoad)
+        Return false
+    EndIf
+
+    ; Product reinitialization is scheduled three seconds after its load event.
+    Utility.Wait(4.0)
+    until = Utility.GetCurrentRealTime() + 30.0
+    While (running && Utility.GetCurrentRealTime() < until)
+        If (Ready() && settings.IsNativePluginPresent && !settings.IsNativePluginMissing && mcmQuest.IsIdleUtility && !mcmQuest.IsBusyUtility)
+            Return true
+        EndIf
+        Utility.WaitMenuMode(0.25)
+    EndWhile
+    Return false
+EndFunction
+
+Function WorkshopCraftingCase()
+    If (!PrepareManualWorkshopLink())
+        caseHealthy = false
+        Return
+    EndIf
+
+    ; Travel comes before the checkpoint so a location-change event cannot repair a missing reload link.
+    ; Recipe 23AE1A (metal wall shelf) requires two steel in the master FVPA.
+    Form steel = Game.GetFormFromFile(0x731A4, "Fallout4.esm")
+    Component steelComponent = Game.GetFormFromFile(0x1FABD, "Fallout4.esm") As Component
+    Location checkpointLocation = player.GetCurrentLocation()
+    settings.LootManWorkshopRef.AddItem(steel, 20, true)
+    bool initialized = WaitForCheckpoint("LootMan smoke: make a NEW checkpoint save and load it here. Stay at this workshop and wait for the build prompt.")
+    WorkshopScript arrived = LTMN2:Utils.GetCurrentWorkshop(player)
+    If (arrived && arrived != workshop)
+        restorationContaminated = true
+    EndIf
+    Observe("checkpoint_reinitialized", 0.0, initialized As Int, 1.0)
+    Observe("linked_after_load", 0.0, (arrived == workshop && player.GetCurrentLocation() == checkpointLocation && ManualWorkshopLinkIntact()) As Int, 1.0)
+    int beforeSteel = settings.LootManWorkshopRef.GetItemCount(steel)
+    int playerBefore = InventoryComponentCount(player, steelComponent)
+    int workshopBefore = InventoryComponentCount(workshop, steelComponent)
+    Observe("steel_seeded", 0.0, beforeSteel, 20.0)
+    Observe("player_steel_before", 0.0, playerBefore, 0.0)
+    Observe("workshop_steel_before", 0.0, workshopBefore, 0.0)
+    If (!caseHealthy)
+        Return
+    EndIf
+
+    string identity = "run=" + token + " recipe=0023AE1A current_workshop=" + LTMN2:LootMan.GetHexID(workshop) + " current_location=" + LTMN2:LootMan.GetHexID(workshopLocation) + " lootman_workshop=" + LTMN2:LootMan.GetHexID(settings.LootManWorkshopRef)
+    LTMN2:LootMan.LogEvent("smoke", "workshop_crafting_begin", identity)
+    LTMN2:Utils.CheckEnv()
+    LTMN2:Utils.CheckStatus()
+    Debug.Notification("LootMan smoke: build ONE metal wall shelf (two steel) from LootMan supply, then exit Workshop.")
+    bool opened = WaitForMenu("WorkshopMenu", true)
+    bool closed = false
+    If (opened)
+        closed = WaitForMenu("WorkshopMenu", false)
+    EndIf
+    int afterSteel = settings.LootManWorkshopRef.GetItemCount(steel)
+    int playerAfter = InventoryComponentCount(player, steelComponent)
+    int workshopAfter = InventoryComponentCount(workshop, steelComponent)
+    LTMN2:LootMan.LogEvent("smoke", "workshop_crafting_end", identity + " lootman_steel_before=" + beforeSteel + " lootman_steel_after=" + afterSteel + " player_steel_before=" + playerBefore + " player_steel_after=" + playerAfter + " workshop_steel_before=" + workshopBefore + " workshop_steel_after=" + workshopAfter)
+    Observe("menu_opened", 0.0, opened As Int, 1.0)
+    Observe("menu_closed", 0.0, closed As Int, 1.0)
+    Observe("steel", beforeSteel, afterSteel, -2.0, true)
+    Observe("player_steel", playerBefore, playerAfter, 0.0, true)
+    Observe("workshop_steel", workshopBefore, workshopAfter, 0.0, true)
+    Observe("linked_after_build", 0.0, ManualWorkshopLinkIntact() As Int, 1.0)
+EndFunction
+
+Function WorkshopTimingCase(int mode)
+    string context = "smoke_workshop_timing"
+    If (mode == 1)
+        systemQuest.LinkWorkshop(workshop, context)
+    Else
+        RestoreWorkshopLink(workshopLocation, false)
+    EndIf
+    Form steel = Game.GetFormFromFile(0x731A4, "Fallout4.esm")
+    settings.LootManWorkshopRef.AddItem(steel, 20, true)
+    Observe("auto_link_disabled", 0.0, (!settings.AutomaticallyLinkAndUnlinkToWorkshop) As Int, 1.0)
+    Observe("linked", 0.0, systemQuest.IsWorkshopLinkedToLootMan(workshopLocation, context) As Int, mode)
+    Observe("lootman_steel", 0.0, settings.LootManWorkshopRef.GetItemCount(steel), 20.0)
+    Observe("workshop_items", 0.0, workshop.GetItemCount(), 0.0, false, 1)
+    Observe("menu_closed_before", 0.0, (!UI.IsMenuOpen("WorkshopMenu")) As Int, 1.0)
+    If (!caseHealthy)
+        Return
+    EndIf
+
+    ; The owned workbench's vanilla OnActivate calls the same engine native.
+    float started = Utility.GetCurrentRealTime()
+    workshop.StartWorkshop()
+    bool opened = UI.IsMenuOpen("WorkshopMenu")
+    float elapsed = Utility.GetCurrentRealTime() - started
+    While (running && !opened && elapsed < 90.0)
+        Utility.WaitMenuMode(0.25)
+        opened = UI.IsMenuOpen("WorkshopMenu")
+        elapsed = Utility.GetCurrentRealTime() - started
+    EndWhile
+    Observe("menu_opened", 0.0, (opened && elapsed >= 0.0) As Int, 1.0)
+    Observe("menu_open_seconds", 0.0, elapsed, 90.0, false, -1)
+    bool closed = false
+    If (opened)
+        Debug.Notification("LootMan smoke: Workshop menu measured. Exit Workshop mode now without building or scrapping.")
+        closed = WaitForMenu("WorkshopMenu", false)
+    EndIf
+    Observe("menu_closed_after", 0.0, closed As Int, 1.0)
+    Observe("linked_after", 0.0, systemQuest.IsWorkshopLinkedToLootMan(workshopLocation, context) As Int, mode)
+EndFunction
+
 Function WorkshopCase(int mode)
     bool verified = false
     If (mode == 0)
@@ -1343,26 +1989,7 @@ Function WorkshopCase(int mode)
         ExecutePass()
         verified = settings.LootManWorkshopRef.GetItemCount(output) - firstBefore == 1 && settings.LootManRef.GetItemCount(output) == 0 && Consumed(target)
     ElseIf (mode == 8)
-        ; Recipe 23AE1A (metal wall shelf) requires exactly two steel, independently verified from master FVPA.
-        systemQuest.LinkWorkshop(workshop, "smoke_crafting")
-        Form steel = Game.GetFormFromFile(0x731A4, "Fallout4.esm")
-        Component steelComponent = Game.GetFormFromFile(0x1FABD, "Fallout4.esm") As Component
-        If (InventoryComponentCount(player, steelComponent) != 0 || InventoryComponentCount(workshop, steelComponent) != 0)
-            caseHealthy = false
-            Return
-        EndIf
-        settings.LootManWorkshopRef.AddItem(steel, 20, true)
-        int beforeSteel = settings.LootManWorkshopRef.GetItemCount(steel)
-        Debug.Notification("LootMan smoke: build ONE metal wall shelf (two steel) from LootMan supply, then exit Workshop.")
-        bool opened = WaitForMenu("WorkshopMenu", true)
-        bool closed = false
-        If (opened)
-            closed = WaitForMenu("WorkshopMenu", false)
-        EndIf
-        int afterSteel = settings.LootManWorkshopRef.GetItemCount(steel)
-        Observe("menu_opened", 0.0, opened As Int, 1.0)
-        Observe("steel", beforeSteel, afterSteel, -2.0, true)
-        Observe("menu_closed", 0.0, closed As Int, 1.0)
+        WorkshopCraftingCase()
         Return
     ElseIf (mode == 9)
         Location departure = player.GetCurrentLocation()
@@ -1445,25 +2072,44 @@ EndEvent
 Function LifecycleCase(int mode)
     bool verified = false
     If (mode < 2)
-        sawLoad = false
-        RegisterForRemoteEvent(player, "OnPlayerLoadGame")
-        Debug.Notification("LootMan smoke: make a NEW smoke checkpoint save now, then reload that same save. Do not reload pristine yet.")
-        float until = Utility.GetCurrentRealTime() + 180.0
-        While (!sawLoad && Utility.GetCurrentRealTime() < until)
-            Utility.WaitMenuMode(0.25)
-        EndWhile
-        Utility.Wait(4.0)
-        verified = sawLoad && Ready() && settings.IsNativePluginPresent && !settings.IsNativePluginMissing && mcmQuest.IsIdleUtility && !mcmQuest.IsBusyUtility
-        If (mode == 1 && verified)
-            target = WorldSource("pencil")
-            output = OutputFor("pencil")
-            firstBefore = player.GetItemCount(output)
+        verified = WaitForCheckpoint("LootMan smoke: make a NEW smoke checkpoint save now, then reload that same save. Do not reload pristine yet.")
+        Observe("load_ready", 0.0, verified As Int, 1.0)
+        If (!caseHealthy)
+            Return
+        EndIf
+        Form shipment = LTMN2:SmokeData.Item("shipment")
+        ObjectReference shipmentSource = WorldSource("shipment")
+        ObjectReference pencilSource
+        Form pencil = LTMN2:SmokeData.Item("pencil")
+        int pencilBefore = player.GetItemCount(pencil)
+        If (mode == 1)
+            pencilSource = WorldSource("pencil", 120.0)
+        EndIf
+        Utility.Wait(0.35)
+        Observe("source_ready", 0.0, (ShipmentReady(shipment, true) && LocalSourceReady(shipmentSource)) As Int, 1.0)
+        If (mode == 1)
+            Observe("pencil_ready", 0.0, LocalSourceReady(pencilSource) As Int, 1.0)
+        EndIf
+        If (!caseHealthy)
+            Return
+        EndIf
+        int[] shipmentBefore = ReadShipmentInventories(shipment)
+        If (mode == 1)
             LTMN2:Config.SetBool("EnableLootMan", true)
             systemQuest.ResetLootingTimer()
             Utility.Wait(2.0)
             LTMN2:Config.SetBool("EnableLootMan", false)
-            verified = Consumed(target) && player.GetItemCount(output) - firstBefore == 1
+            Observe("pencil_received", pencilBefore, player.GetItemCount(pencil), 1.0, true)
+            Observe("pencil_remaining", 0.0, Remaining(pencilSource, "pencil"), 0.0)
+            Observe("shipment_auto_remaining", 1.0, Remaining(shipmentSource, "shipment"), 0.0)
         EndIf
+        mcmQuest.ExecuteLooting()
+        WaitForShipmentDelivery(shipment, 1)
+        ObserveShipmentInventories("shipment_", shipmentBefore, ReadShipmentInventories(shipment), 0, 1)
+        Utility.Wait(2.0)
+        Observe("shipment_remaining", 1.0, Remaining(shipmentSource, "shipment"), 0.0)
+        ObserveShipmentInventories("delayed_", shipmentBefore, ReadShipmentInventories(shipment), 0, 1)
+        Return
     ElseIf (mode == 2)
         ; Terminal suite on a disposable initialized save. No lifecycle flags are fabricated.
         Form sample = LTMN2:SmokeData.Item("pencil")
@@ -1472,7 +2118,7 @@ Function LifecycleCase(int mode)
         settings.LootManWorkshopRef.AddItem(sample, 1, true)
         mcmQuest.Uninstall()
         Utility.Wait(1.0)
-        verified = settings.IsUninstalled && settings.IsNotInstalled && settings.IsNotInitialized && !settings.IsInstalled && !settings.IsInitialized && !settings.IsNotUninstalled && !systemQuest.IsRunning() && !settings.IsRunning() && !mcmQuest.IsRunning() && player.GetItemCount(sample) - before == 2 && settings.LootManRef.GetItemCount(sample) == 0 && settings.LootManWorkshopRef.GetItemCount(sample) == 0
+        verified = UninstallCompleted() && player.GetItemCount(sample) - before == 2 && settings.LootManRef.GetItemCount(sample) == 0 && settings.LootManWorkshopRef.GetItemCount(sample) == 0
     ElseIf (mode == 3)
         ; Fresh-install suite admits only the real pre-install enabledValue.
         If (!settings.IsNotInstalled || settings.IsInstalled || settings.IsUninstalled)
@@ -1564,12 +2210,26 @@ Function RunCase()
         RangeCase(mode)
     ElseIf (kind == "delivery")
         DeliveryCase(mode)
+    ElseIf (kind == "shipment")
+        ShipmentCase(mode)
+    ElseIf (kind == "shipment_burst")
+        ShipmentBurstCase(mode == 1)
     ElseIf (kind == "lock")
         LockCase(mode)
     ElseIf (kind == "capacity")
         CapacityCase(mode)
+    ElseIf (kind == "overweight_switch")
+        WorkshopOverweightSwitchCase()
+    ElseIf (kind == "automatic_mixed")
+        AutomaticMixedCase()
     ElseIf (kind == "budget")
         BudgetCase(mode)
+    ElseIf (kind == "stress_delivery")
+        StressDeliveryCase()
+    ElseIf (kind == "stress_scrap")
+        StressScrapCase()
+    ElseIf (kind == "stress_scan")
+        StressScanCase()
     ElseIf (kind == "move")
         MoveCase(specimen, mode)
     ElseIf (kind == "transfer")
@@ -1581,9 +2241,11 @@ Function RunCase()
     ElseIf (kind == "scrap")
         ScrapCase(mode)
     ElseIf (kind == "config")
-        ConfigCase(mode)
+        ConfigCase(mode, specimen)
     ElseIf (kind == "workshop")
         WorkshopCase(mode)
+    ElseIf (kind == "workshop_timing")
+        WorkshopTimingCase(mode)
     ElseIf (kind == "menu")
         MenuCase(mode)
     ElseIf (kind == "protected_world")
@@ -1641,6 +2303,10 @@ Function Finish(bool success, string reason)
     running = false
 EndFunction
 
+bool Function UsesFixtureRoom()
+    Return suite == "all" || suite == "lifecycle" || suite == "shipment-control" || suite == "shipment-uninstall" || suite == "inventory-stress"
+EndFunction
+
 Event OnTimer(int aiTimerID)
     If (!running || aiTimerID != 0)
         Return
@@ -1668,12 +2334,12 @@ Event OnTimer(int aiTimerID)
                 Return
             EndIf
             CaptureAndConfigure()
-            If (suite == "workshop" || suite == "menu")
+            If (suite == "workshop" || suite == "menu" || suite == "workshop-timing-linked" || suite == "workshop-timing-unlinked")
                 If (!CaptureWorkshop())
                     Finish(false, "requires_owned_real_workshop")
                     Return
                 EndIf
-            ElseIf (suite == "all")
+            ElseIf (UsesFixtureRoom())
                 player.MoveTo(self)
             EndIf
             phase = 1
@@ -1681,7 +2347,7 @@ Event OnTimer(int aiTimerID)
         EndIf
     ElseIf (phase == 1)
         Cell room = Game.GetFormFromFile(0x800, "LootMan-Smoke.esp") As Cell
-        If (suite != "all" || (player.GetParentCell() == room && room.IsAttached()))
+        If (!UsesFixtureRoom() || (player.GetParentCell() == room && room.IsAttached()))
             ; Disabled helper inventories cannot become native nearby candidates.
             Form base = LTMN2:SmokeData.Item("container")
             source = self.PlaceAtMe(base, 1, true, true)

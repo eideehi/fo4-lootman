@@ -1,8 +1,96 @@
+import { SMOKE_STRESS_ITEM_COUNT } from "./smoke-fixture.js";
+
 /** Host-owned full-feature acceptance catalog. Observations contain measurements only. */
-export const SMOKE_CATALOG_VERSION = "full-1";
-export interface SmokeCheck { id: string; op: "eq" | "delta" | "gte" | "lte"; expected: number; tolerance?: number }
-export interface SmokeCase { id: string; checks: readonly SmokeCheck[] }
+export const SMOKE_CATALOG_VERSION = "full-2";
+export interface SmokeCheck { id: string; op: "eq" | "delta" | "gte" | "lte"; expected: number; tolerance?: number; minimum?: number }
+export interface SmokeCase {
+ id: string;
+ checks: readonly SmokeCheck[];
+ consistent?: (readings: ReadonlyMap<string, number>) => boolean;
+}
 export interface SmokeScenario extends SmokeCase { kind: string; suite: string; specimen: string; setting: string; value: number }
+
+function shipmentInventoryChecks(prefix: string, player: number, workshop: number, workshopId = "workshop"): SmokeCheck[] {
+ return [
+  { id: prefix + "player", op: "delta", expected: player },
+  { id: prefix + "pending", op: "eq", expected: 0 },
+  { id: prefix + workshopId, op: "delta", expected: workshop },
+  { id: prefix + "total", op: "delta", expected: player + workshop },
+ ];
+}
+
+function shipmentChecks(count: number): SmokeCheck[] {
+ return [
+  { id: "ready", op: "eq", expected: 1 },
+  { id: "source_seeded", op: "eq", expected: count },
+  ...shipmentInventoryChecks("", 0, count, "received"),
+  { id: "source_remaining", op: "eq", expected: 0 },
+  ...shipmentInventoryChecks("delayed_", 0, count),
+ ];
+}
+
+const postLoadShipmentChecks: SmokeCheck[] = [
+ ...shipmentInventoryChecks("shipment_", 0, 1),
+ { id: "shipment_remaining", op: "eq", expected: 0 },
+ ...shipmentInventoryChecks("delayed_", 0, 1),
+];
+
+function automaticMixedChecks(prefix: string): SmokeCheck[] {
+ return [
+  { id: prefix + "ready", op: "eq", expected: 1 },
+  { id: prefix + "first_chest_seeded", op: "eq", expected: 2 },
+  { id: prefix + "chest_armor_seeded", op: "eq", expected: 1 },
+  { id: prefix + "second_chest_seeded", op: "eq", expected: 2 },
+  { id: prefix + "corpse_seeded", op: "eq", expected: 2 },
+  { id: prefix + "elapsed", op: "gte", expected: 0 },
+  { id: prefix + "pencils", op: "delta", expected: 3 },
+  { id: prefix + "water", op: "delta", expected: 4 },
+  { id: prefix + "ingredients", op: "delta", expected: 2 },
+  { id: prefix + "armor", op: "delta", expected: 0 },
+  { id: prefix + "loose_remaining", op: "eq", expected: 0 },
+  { id: prefix + "first_chest_remaining", op: "eq", expected: 0 },
+  { id: prefix + "chest_armor_remaining", op: "eq", expected: 1 },
+  { id: prefix + "second_chest_remaining", op: "eq", expected: 0 },
+  { id: prefix + "corpse_remaining", op: "eq", expected: 0 },
+  { id: prefix + "armor_remaining", op: "eq", expected: 1 },
+  { id: prefix + "pending", op: "eq", expected: 0 },
+  { id: prefix + "workshop", op: "eq", expected: 0 },
+ ];
+}
+
+const stressPasses = [1, 2, 3, 4, 5] as const;
+
+// The terminal summary must agree with the raw per-pass timeouts and cumulative pickups.
+function stressScanConsistent(readings: ReadonlyMap<string, number>): boolean {
+ let timeouts = 0, previous = 0;
+ for (const pass of stressPasses) {
+  const hit = readings.get(`pass_${pass}_time_hit`);
+  const received = readings.get(`pass_${pass}_control_received`);
+  if ((hit !== 0 && hit !== 1) || (received !== 0 && received !== 1) || received < previous) return false;
+  if (hit && !received) timeouts++;
+  previous = received;
+ }
+ return previous === 1 && timeouts === readings.get("timeouts_before_control");
+}
+
+function stressPassChecks(passNumber: number): SmokeCheck[] {
+ const prefix = `pass_${passNumber}_`;
+ const intervalChecks: SmokeCheck[] = passNumber === 1 ? [] : [
+  { id: prefix + "interval_seconds", op: "lte", minimum: 10, expected: 14.99 },
+ ];
+ return [
+  { id: prefix + "budget_enabled", op: "eq", expected: 1 },
+  { id: prefix + "budget_ms", op: "eq", expected: 0.1, tolerance: 0.000001 },
+  ...intervalChecks,
+  { id: prefix + "elapsed_ms", op: "gte", expected: 0 },
+  { id: prefix + "candidates", op: "gte", expected: 2 },
+  { id: prefix + "time_hit", op: "lte", expected: 1 },
+  { id: prefix + "control_received", op: "lte", expected: 1 },
+  { id: prefix + "near_total", op: "eq", expected: SMOKE_STRESS_ITEM_COUNT },
+  { id: prefix + "second_total", op: "eq", expected: SMOKE_STRESS_ITEM_COUNT },
+ ];
+}
+
 export const SMOKE_SCENARIOS: readonly SmokeScenario[] = [
  {"id": "world_acti_off","kind": "world","suite": "all","specimen": "activator","setting": "EnableObjectLootingOfACTI","value": 0,"checks": [{"id": "received","op": "delta","expected": 0},{"id": "source_remaining","op": "eq","expected": 1},{"id": "control","op": "delta","expected": 1}]},
  {"id": "world_acti_on","kind": "world","suite": "all","specimen": "activator","setting": "EnableObjectLootingOfACTI","value": 1,"checks": [{"id": "received","op": "delta","expected": 1},{"id": "source_remaining","op": "eq","expected": 0},{"id": "control","op": "delta","expected": 1}]},
@@ -107,8 +195,10 @@ export const SMOKE_SCENARIOS: readonly SmokeScenario[] = [
  {"id": "range_inside","kind": "range","suite": "all","specimen": "pencil","setting": "","value": 1,"checks": [{"id": "received","op": "delta","expected": 1},{"id": "source_remaining","op": "eq","expected": 0},{"id": "control","op": "delta","expected": 1}]},
  {"id": "delivery_player","kind": "delivery","suite": "all","specimen": "pencil","setting": "","value": 0,"checks": [{"id": "received","op": "delta","expected": 1},{"id": "source_remaining","op": "eq","expected": 0},{"id": "pending","op": "eq","expected": 0}]},
  {"id": "delivery_workshop","kind": "delivery","suite": "all","specimen": "pencil","setting": "","value": 1,"checks": [{"id": "received","op": "delta","expected": 1},{"id": "source_remaining","op": "eq","expected": 0},{"id": "pending","op": "eq","expected": 0}]},
- {"id": "delivery_shipment_workshop","kind": "delivery","suite": "all","specimen": "shipment","setting": "","value": 2,"checks": [{"id": "received","op": "delta","expected": 1},{"id": "source_remaining","op": "eq","expected": 0},{"id": "pending","op": "eq","expected": 0}]},
- {"id": "delivery_shipment_player","kind": "delivery","suite": "all","specimen": "shipment","setting": "","value": 3,"checks": [{"id": "received","op": "delta","expected": 1},{"id": "source_remaining","op": "eq","expected": 0},{"id": "pending","op": "eq","expected": 0}]},
+ {"id": "delivery_shipment_workshop","kind": "shipment","suite": "all","specimen": "shipment","setting": "","value": 0,"checks": shipmentChecks(1)},
+ {"id": "delivery_shipment_player","kind": "shipment","suite": "all","specimen": "shipment","setting": "","value": 1,"checks": shipmentChecks(1)},
+ {"id": "delivery_shipment_container_workshop","kind": "shipment","suite": "all","specimen": "shipment","setting": "","value": 2,"checks": shipmentChecks(3)},
+ {"id": "delivery_shipment_container_player","kind": "shipment","suite": "all","specimen": "shipment","setting": "","value": 3,"checks": shipmentChecks(3)},
  {"id": "lock_unlock_disabled","kind": "lock","suite": "all","specimen": "pencil","setting": "","value": 0,"checks": [{"id": "received","op": "delta","expected": 0},{"id": "locked","op": "eq","expected": 1},{"id": "pins_spent","op": "delta","expected": 0},{"id": "control","op": "delta","expected": 1}]},
  {"id": "lock_no_pin","kind": "lock","suite": "all","specimen": "pencil","setting": "","value": 1,"checks": [{"id": "received","op": "delta","expected": 0},{"id": "locked","op": "eq","expected": 1},{"id": "pins_spent","op": "delta","expected": 0},{"id": "control","op": "delta","expected": 1}]},
  {"id": "lock_novice_pin","kind": "lock","suite": "all","specimen": "pencil","setting": "","value": 2,"checks": [{"id": "received","op": "delta","expected": 1},{"id": "locked","op": "eq","expected": 0},{"id": "pins_spent","op": "delta","expected": -1},{"id": "control","op": "delta","expected": 1}]},
@@ -131,6 +221,30 @@ export const SMOKE_SCENARIOS: readonly SmokeScenario[] = [
  {"id": "capacity_workshop_overweight_weightless","kind": "capacity","suite": "all","specimen": "ammo","setting": "","value": 9,"checks": [{"id": "received","op": "delta","expected": 0},{"id": "source_remaining","op": "eq","expected": 1},{"id": "unit_weight","op": "eq","expected": 0},{"id": "control","op": "delta","expected": 1}]},
  {"id": "capacity_workshop_acti_restricted","kind": "capacity","suite": "all","specimen": "activator","setting": "","value": 10,"checks": [{"id": "received","op": "delta","expected": 0},{"id": "source_remaining","op": "eq","expected": 1},{"id": "control","op": "delta","expected": 1}]},
  {"id": "capacity_workshop_disabled_limit","kind": "capacity","suite": "all","specimen": "ingredient","setting": "","value": 11,"checks": [{"id": "received","op": "delta","expected": 1},{"id": "source_remaining","op": "eq","expected": 0},{"id": "control","op": "delta","expected": 1}]},
+ { id: "capacity_workshop_overweight_switch", kind: "overweight_switch", suite: "all", specimen: "ingredient", setting: "", value: 0, checks: [
+  { id: "overweight_before", op: "eq", expected: 0 },
+  { id: "workshop_excess", op: "eq", expected: 1 },
+  { id: "overweight_after_update", op: "eq", expected: 1 },
+  { id: "source_ready", op: "eq", expected: 1 },
+  { id: "pending_before", op: "eq", expected: 0 },
+  { id: "blocked_remaining", op: "eq", expected: 1 },
+  { id: "blocked_player", op: "delta", expected: 0 },
+  { id: "blocked_workshop", op: "delta", expected: 0 },
+  { id: "blocked_pending", op: "eq", expected: 0 },
+  { id: "player_mode_limit", op: "eq", expected: 1 },
+  { id: "player_room", op: "gte", expected: 1 },
+  { id: "collected_pending", op: "eq", expected: 1 },
+  { id: "released_remaining", op: "eq", expected: 0 },
+  { id: "released_player", op: "delta", expected: 1 },
+  { id: "released_workshop", op: "delta", expected: 0 },
+  { id: "released_pending", op: "eq", expected: 0 },
+  { id: "workshop_excess_after", op: "eq", expected: 1 },
+  { id: "elapsed", op: "gte", expected: 0 },
+ ] },
+ { id: "automatic_mixed_sources", kind: "automatic_mixed", suite: "all", specimen: "pencil", setting: "", value: 0, checks: [
+  ...automaticMixedChecks("first_"),
+  ...automaticMixedChecks("second_"),
+ ] },
  {"id": "budget_objects","kind": "budget","suite": "all","specimen": "pencil","setting": "","value": 0,"checks": [{"id": "first_count","op": "eq","expected": 1},{"id": "bounded","op": "eq","expected": 1},{"id": "completed","op": "eq","expected": 3}]},
  {"id": "budget_containers","kind": "budget","suite": "all","specimen": "container","setting": "","value": 1,"checks": [{"id": "first_count","op": "eq","expected": 1},{"id": "bounded","op": "eq","expected": 1},{"id": "completed","op": "eq","expected": 3}]},
  {"id": "budget_actors","kind": "budget","suite": "all","specimen": "actor","setting": "","value": 2,"checks": [{"id": "first_count","op": "eq","expected": 1},{"id": "bounded","op": "eq","expected": 1},{"id": "completed","op": "eq","expected": 3}]},
@@ -170,7 +284,7 @@ export const SMOKE_SCENARIOS: readonly SmokeScenario[] = [
  {"id": "config_int_clamps","kind": "config","suite": "all","specimen": "pencil","setting": "","value": 6,"checks": [{"id": "verified","op": "eq","expected": 1}]},
  {"id": "config_log_roundtrip","kind": "config","suite": "all","specimen": "pencil","setting": "","value": 7,"checks": [{"id": "verified","op": "eq","expected": 1}]},
  {"id": "config_holotape_idempotence","kind": "config","suite": "all","specimen": "pencil","setting": "","value": 8,"checks": [{"id": "verified","op": "eq","expected": 1}]},
- {"id": "config_diagnostic_return","kind": "config","suite": "all","specimen": "pencil","setting": "","value": 9,"checks": [{"id": "verified","op": "eq","expected": 1}]},
+ {"id": "config_diagnostic_return","kind": "config","suite": "all","specimen": "featured_bobblehead","setting": "","value": 9,"checks": [{"id": "specimen_present","op": "eq","expected": 1},{"id": "debug_level","op": "eq","expected": 1},{"id": "debug_mcm_level","op": "eq","expected": 1},{"id": "diagnostic_rows","op": "gte","expected": 1},{"id": "received","op": "delta","expected": 1},{"id": "source_remaining","op": "eq","expected": 0},{"id": "native_log_level_restored","op": "delta","expected": 0},{"id": "mcm_log_level_restored","op": "delta","expected": 0}]},
  {"id": "hotkey_toggle_enable","kind": "config","suite": "all","specimen": "pencil","setting": "","value": 10,"checks": [{"id": "verified","op": "eq","expected": 1}]},
  {"id": "workshop_manual_link","kind": "workshop","suite": "workshop","specimen": "pencil","setting": "","value": 0,"checks": [{"id": "verified","op": "eq","expected": 1}]},
  {"id": "workshop_manual_unlink","kind": "workshop","suite": "workshop","specimen": "pencil","setting": "","value": 1,"checks": [{"id": "verified","op": "eq","expected": 1}]},
@@ -187,22 +301,106 @@ export const SMOKE_SCENARIOS: readonly SmokeScenario[] = [
  {"id": "workshop_move_workshop_player","kind": "workshop_route","suite": "workshop","specimen": "key","setting": "","value": 3,"checks": [{"id": "received","op": "delta","expected": 1},{"id": "source_remaining","op": "eq","expected": 0},{"id": "busy_started","op": "eq","expected": 1},{"id": "idle_after","op": "eq","expected": 1}]},
  {"id": "workshop_move_lootman_workshop","kind": "workshop_route","suite": "workshop","specimen": "key","setting": "","value": 4,"checks": [{"id": "received","op": "delta","expected": 1},{"id": "source_remaining","op": "eq","expected": 0},{"id": "busy_started","op": "eq","expected": 1},{"id": "idle_after","op": "eq","expected": 1}]},
  {"id": "workshop_move_workshop_lootman","kind": "workshop_route","suite": "workshop","specimen": "key","setting": "","value": 5,"checks": [{"id": "received","op": "delta","expected": 1},{"id": "source_remaining","op": "eq","expected": 0},{"id": "busy_started","op": "eq","expected": 1},{"id": "idle_after","op": "eq","expected": 1}]},
- {"id": "workshop_crafting_consumption","kind": "workshop","suite": "workshop","specimen": "pencil","setting": "","value": 8,"checks": [{"id": "menu_opened","op": "eq","expected": 1},{"id": "steel","op": "delta","expected": -2},{"id": "menu_closed","op": "eq","expected": 1}]},
+ {"id": "workshop_crafting_consumption","kind": "workshop","suite": "workshop","specimen": "pencil","setting": "","value": 8,"checks": [{"id": "manual_link","op": "eq","expected": 1},{"id": "left_location","op": "eq","expected": 1},{"id": "linked_away","op": "eq","expected": 1},{"id": "returned_location","op": "eq","expected": 1},{"id": "linked_on_return","op": "eq","expected": 1},{"id": "checkpoint_reinitialized","op": "eq","expected": 1},{"id": "linked_after_load","op": "eq","expected": 1},{"id": "steel_seeded","op": "eq","expected": 20},{"id": "player_steel_before","op": "eq","expected": 0},{"id": "workshop_steel_before","op": "eq","expected": 0},{"id": "menu_opened","op": "eq","expected": 1},{"id": "menu_closed","op": "eq","expected": 1},{"id": "steel","op": "delta","expected": -2},{"id": "player_steel","op": "delta","expected": 0},{"id": "workshop_steel","op": "delta","expected": 0},{"id": "linked_after_build","op": "eq","expected": 1}]},
  {"id": "menu_inventory_open","kind": "menu","suite": "menu","specimen": "pencil","setting": "","value": 0,"checks": [{"id": "verified","op": "eq","expected": 1}]},
  {"id": "menu_workshop_pause","kind": "menu","suite": "menu","specimen": "pencil","setting": "","value": 1,"checks": [{"id": "verified","op": "eq","expected": 1}]},
  {"id": "menu_workshop_forced","kind": "menu","suite": "menu","specimen": "pencil","setting": "","value": 2,"checks": [{"id": "verified","op": "eq","expected": 1}]},
  {"id": "menu_terminal_roundtrip","kind": "menu","suite": "menu","specimen": "pencil","setting": "","value": 3,"checks": [{"id": "verified","op": "eq","expected": 1}]},
- {"id": "lifecycle_load_reinitialize","kind": "lifecycle","suite": "lifecycle","specimen": "pencil","setting": "","value": 0,"checks": [{"id": "verified","op": "eq","expected": 1}]},
- {"id": "lifecycle_load_scheduler","kind": "lifecycle","suite": "lifecycle","specimen": "pencil","setting": "","value": 1,"checks": [{"id": "verified","op": "eq","expected": 1}]},
+ { id: "lifecycle_load_reinitialize", kind: "lifecycle", suite: "lifecycle", specimen: "shipment", setting: "", value: 0, checks: [
+  { id: "load_ready", op: "eq", expected: 1 },
+  { id: "source_ready", op: "eq", expected: 1 },
+  ...postLoadShipmentChecks,
+ ] },
+ { id: "lifecycle_load_scheduler", kind: "lifecycle", suite: "lifecycle", specimen: "shipment", setting: "", value: 1, checks: [
+  { id: "load_ready", op: "eq", expected: 1 },
+  { id: "source_ready", op: "eq", expected: 1 },
+  { id: "pencil_ready", op: "eq", expected: 1 },
+  { id: "pencil_received", op: "delta", expected: 1 },
+  { id: "pencil_remaining", op: "eq", expected: 0 },
+  { id: "shipment_auto_remaining", op: "eq", expected: 0 },
+  ...postLoadShipmentChecks,
+ ] },
  {"id": "lifecycle_install","kind": "lifecycle","suite": "fresh-install","specimen": "pencil","setting": "","value": 3,"checks": [{"id": "verified","op": "eq","expected": 1}]},
  {"id": "lifecycle_uninstall","kind": "lifecycle","suite": "uninstall","specimen": "pencil","setting": "","value": 2,"checks": [{"id": "verified","op": "eq","expected": 1}]},
  {"id": "outdoor_near","kind": "outdoor","suite": "outdoor","specimen": "pencil","setting": "","value": 0,"checks": [{"id": "received","op": "delta","expected": 1},{"id": "source_remaining","op": "eq","expected": 0}]},
  {"id": "outdoor_neighbor_cell","kind": "outdoor","suite": "outdoor","specimen": "pencil","setting": "","value": 1,"checks": [{"id": "different_cell","op": "eq","expected": 1},{"id": "attached","op": "eq","expected": 1},{"id": "received","op": "delta","expected": 1},{"id": "source_remaining","op": "eq","expected": 0}]},
  {"id": "outdoor_repeat","kind": "outdoor","suite": "outdoor","specimen": "pencil","setting": "","value": 2,"checks": [{"id": "pencils_first","op": "delta","expected": 1},{"id": "caps_first","op": "delta","expected": 3},{"id": "pencils_total","op": "delta","expected": 2},{"id": "caps_total","op": "delta","expected": 3},{"id": "consumed","op": "eq","expected": 2},{"id": "chest_remaining","op": "eq","expected": 0}]},
  {"id": "outdoor_far","kind": "outdoor","suite": "outdoor","specimen": "pencil","setting": "","value": 3,"checks": [{"id": "received","op": "delta","expected": 0},{"id": "source_remaining","op": "eq","expected": 1},{"id": "control","op": "delta","expected": 1}]},
- {"id": "quest_reference_protected","kind": "protected_world","suite": "protected-world","specimen": "pencil","setting": "","value": 0,"checks": [{"id": "quest_item","op": "eq","expected": 1},{"id": "received","op": "delta","expected": 0},{"id": "source_remaining","op": "eq","expected": 1},{"id": "control","op": "delta","expected": 1}]}
+ {"id": "quest_reference_protected","kind": "protected_world","suite": "protected-world","specimen": "pencil","setting": "","value": 0,"checks": [{"id": "quest_item","op": "eq","expected": 1},{"id": "received","op": "delta","expected": 0},{"id": "source_remaining","op": "eq","expected": 1},{"id": "control","op": "delta","expected": 1}]},
+ { id: "shipment_burst_control", kind: "shipment_burst", suite: "shipment-control", specimen: "shipment", setting: "", value: 0, checks: [
+  { id: "ready", op: "eq", expected: 1 },
+  { id: "source_seeded", op: "eq", expected: 6 },
+  { id: "settled_source_remaining", op: "eq", expected: 0 },
+  ...shipmentInventoryChecks("settled_", 0, 6),
+  { id: "delayed_source_remaining", op: "eq", expected: 0 },
+  ...shipmentInventoryChecks("delayed_", 0, 6),
+  { id: "elapsed", op: "gte", expected: 0 },
+ ] },
+ { id: "shipment_burst_uninstall", kind: "shipment_burst", suite: "shipment-uninstall", specimen: "shipment", setting: "", value: 1, checks: [
+  { id: "ready", op: "eq", expected: 1 },
+  { id: "source_seeded", op: "eq", expected: 6 },
+  { id: "immediate_source_remaining", op: "eq", expected: 0 },
+  ...shipmentInventoryChecks("immediate_", 6, 0),
+  { id: "immediate_flags", op: "eq", expected: 1 },
+  { id: "delayed_source_remaining", op: "eq", expected: 0 },
+  ...shipmentInventoryChecks("delayed_", 6, 0),
+  { id: "delayed_stopped", op: "eq", expected: 1 },
+  { id: "elapsed", op: "gte", expected: 0 },
+ ] },
+ { id: "stress_delivery", kind: "stress_delivery", suite: "inventory-stress", specimen: "pencil", setting: "", value: 0, checks: [
+  { id: "source_total", op: "eq", expected: SMOKE_STRESS_ITEM_COUNT },
+  { id: "source_forms", op: "eq", expected: SMOKE_STRESS_ITEM_COUNT },
+  { id: "destination_empty", op: "eq", expected: 0 },
+  { id: "elapsed_ms", op: "gte", expected: 0 },
+  { id: "source_remaining", op: "eq", expected: 0 },
+  { id: "received", op: "delta", expected: SMOKE_STRESS_ITEM_COUNT },
+  { id: "received_forms", op: "eq", expected: SMOKE_STRESS_ITEM_COUNT },
+ ] },
+ { id: "stress_scrap", kind: "stress_scrap", suite: "inventory-stress", specimen: "pencil", setting: "", value: 0, checks: [
+  { id: "source_total", op: "eq", expected: SMOKE_STRESS_ITEM_COUNT },
+  { id: "source_forms", op: "eq", expected: SMOKE_STRESS_ITEM_COUNT },
+  { id: "elapsed_ms", op: "gte", expected: 0 },
+  { id: "removed_forms", op: "eq", expected: SMOKE_STRESS_ITEM_COUNT },
+  { id: "output_total", op: "eq", expected: SMOKE_STRESS_ITEM_COUNT * 2 },
+  { id: "lead", op: "delta", expected: SMOKE_STRESS_ITEM_COUNT },
+  { id: "wood", op: "delta", expected: SMOKE_STRESS_ITEM_COUNT },
+  { id: "busy_started", op: "eq", expected: 1 },
+  { id: "idle_after", op: "eq", expected: 1 },
+ ] },
+ { id: "stress_scan", kind: "stress_scan", consistent: stressScanConsistent, suite: "inventory-stress", specimen: "key", setting: "", value: 0, checks: [
+  { id: "boxes_ready", op: "eq", expected: 1 },
+  { id: "filters_ready", op: "eq", expected: 1 },
+  { id: "near_total_before", op: "eq", expected: SMOKE_STRESS_ITEM_COUNT },
+  { id: "near_forms_before", op: "eq", expected: SMOKE_STRESS_ITEM_COUNT },
+  { id: "second_total_before", op: "eq", expected: SMOKE_STRESS_ITEM_COUNT },
+  { id: "second_forms_before", op: "eq", expected: SMOKE_STRESS_ITEM_COUNT },
+  { id: "control_consumed_before", op: "eq", expected: 0 },
+  { id: "control_received_before", op: "delta", expected: 0 },
+  { id: "pending_before", op: "eq", expected: 0 },
+  ...stressPasses.flatMap(stressPassChecks),
+  { id: "timeouts_before_control", op: "gte", expected: 1 },
+  { id: "control_received", op: "delta", expected: 1 },
+  { id: "control_consumed", op: "eq", expected: 1 },
+  { id: "near_forms_after", op: "eq", expected: SMOKE_STRESS_ITEM_COUNT },
+  { id: "second_forms_after", op: "eq", expected: SMOKE_STRESS_ITEM_COUNT },
+  { id: "pending_after", op: "eq", expected: 0 },
+ ] },
+ ...[1, 0].map((linked): SmokeScenario => {
+  const state = linked ? "linked" : "unlinked";
+  return { id: "workshop_menu_open_" + state, kind: "workshop_timing", suite: "workshop-timing-" + state, specimen: "pencil", setting: "", value: linked, checks: [
+   { id: "auto_link_disabled", op: "eq", expected: 1 },
+   { id: "linked", op: "eq", expected: linked },
+   { id: "lootman_steel", op: "eq", expected: 20 },
+   { id: "workshop_items", op: "gte", expected: 0 },
+   { id: "menu_closed_before", op: "eq", expected: 1 },
+   { id: "menu_opened", op: "eq", expected: 1 },
+   { id: "menu_open_seconds", op: "lte", minimum: 0, expected: 90 },
+   { id: "menu_closed_after", op: "eq", expected: 1 },
+   { id: "linked_after", op: "eq", expected: linked },
+  ] };
+ }),
 ];
-export const SMOKE_SUITE_NAMES = ["all", "workshop", "menu", "lifecycle", "fresh-install", "uninstall", "outdoor", "protected-world"] as const;
+export const SMOKE_SUITE_NAMES = ["all", "workshop", "menu", "lifecycle", "fresh-install", "uninstall", "outdoor", "protected-world", "shipment-control", "shipment-uninstall", "inventory-stress", "workshop-timing-linked", "workshop-timing-unlinked"] as const;
 export function getSmokeCases(suite: string): readonly SmokeCase[] {
  if (!(SMOKE_SUITE_NAMES as readonly string[]).includes(suite)) throw new Error(`Unknown smoke suite: ${suite}`);
  return SMOKE_SCENARIOS.filter(test => test.suite === suite);

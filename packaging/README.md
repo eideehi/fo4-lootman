@@ -30,8 +30,8 @@ pnpm run package:build -- --no-papyrus
 - `pnpm run package:clean:wsl-build` - remove the persistent DLL build stage under `WSL_STAGE_DIR/build`
 - `pnpm run package:clean:all` - remove all build output including cache and all of `WSL_STAGE_DIR`
 - `pnpm run package:build` - build production artifacts and create a distributable FOMOD archive
-- `pnpm run package:smoke` - build only the separate developer ESP/two PEX scripts and `LootMan-Smoke.7z`
-- `pnpm run package:smoke:verify -- <log-path> <fresh-run-token>` - verify the latest recorded smoke attempt
+- `pnpm run package:smoke` - build the separate developer ESP, four PEX scripts and `LootMan-Smoke.7z`
+- `pnpm run package:smoke:verify -- <log-path> <fresh-run-token> [suite]` - verify the latest recorded smoke attempt for the selected suite (defaults to `all`)
 - `pnpm run package:deploy` - deploy production artifacts into the game Data directory
 - `pnpm run package:deploy:dev` - build production artifacts with Papyrus and deploy them into the game Data directory
 - `pnpm run package:undeploy` - remove LootMan files from the game Data directory

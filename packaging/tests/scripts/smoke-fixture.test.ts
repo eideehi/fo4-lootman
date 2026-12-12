@@ -18,9 +18,23 @@ function grup(sig: string, records: Buffer[]): Buffer {
 function master(options: { wrongPencil?: boolean; dirtyContainer?: boolean; compressed?: boolean } = {}): Buffer {
 	const items: Array<[string, number, string]> = [["STAT", 0x1a81f, "BldWoodPSmFlrOnly01"], ["STAT", 0x36cd, "ConcBrckBgWall01"], ["STAT", 0x32, "COCMarkerHeading"], ["STAT", 0x3b, "XMarker"], ["MISC", 0x59af8, options.wrongPencil ? "WrongDonor" : "Pencil"], ["MISC", 0xf, "Caps001"]];
 	const extra = [...new Map(Object.values(SMOKE_SPECIMENS).map(([, id, signature, edid]) => [id, { id, signature, edid }])).values()].filter(row => row.id !== 0x1d0fb && !items.some(item => item[1] === row.id));
-    const clones = extra.map(row => rec(row.signature, row.id, [sub("EDID", txt(row.edid)), sub("OBND", Buffer.alloc(12)), sub("FULL", Buffer.alloc(4)), sub("DATA", Buffer.alloc(12)), ...(row.signature === "BOOK" ? [] : [])]));
+    const clones = extra.map(row => rec(row.signature, row.id, [sub("EDID", txt(row.edid)), sub("OBND", Buffer.alloc(12)), sub("FULL", Buffer.alloc(4)), sub("DATA", Buffer.alloc(12)), ...(row.id === 0x178b63 ? [
+        sub("KSIZ", Buffer.from([3, 0, 0, 0])),
+        sub("KWDA", Buffer.from("6c5e1300ac3f1b0047940e00", "hex")),
+    ] : [])]));
     const acti = rec("ACTI", 0x3000c, [sub("EDID", txt("loot_capsStash_tin")), sub("OBND", Buffer.alloc(12)), sub("MODL", txt("synthetic-activator.nif")), sub("MODT", Buffer.alloc(12))]);
-    return Buffer.concat([rec("TES4", 0, []), grup("MISC", [...clones, acti]), grup("STAT", items.map(([s, id, ed]) => rec(s, id, [sub("EDID", txt(ed))]))), grup("CONT", [rec("CONT", 0x1d0fb, [sub("EDID", txt("DN156_StarlightFootLocker01")), sub("OBND", Buffer.alloc(12)), sub("FULL", Buffer.from([0xfe, 0xee, 0xdd, 0xcc])), sub("MODL", txt("synthetic.nif")), sub("MODT", Buffer.alloc(12, 0x11)), sub("DATA", Buffer.alloc(5)), sub("SNAM", Buffer.alloc(4)), sub("QNAM", Buffer.alloc(4)), ...(options.dirtyContainer ? [sub("CNTO", Buffer.alloc(8))] : [])])]), grup("CELL", [rec("CELL", 0x1f7a9, [sub("EDID", txt("QASmoke")), sub("FULL", Buffer.from([0xfe, 0xee, 0xdd, 0xcc])), sub("XCLL", Buffer.alloc(136, 0x22)), sub("LTMP", Buffer.alloc(4)), sub("XCLW", Buffer.alloc(4)), sub("XCIM", Buffer.alloc(4))], options.compressed)])]);
+    return Buffer.concat([rec("TES4", 0, []), grup("MISC", [...clones, acti]), grup("STAT", items.map(([s, id, ed]) => {
+        const subs = [sub("EDID", txt(ed))];
+        if (id === 0x59af8) {
+            const components = Buffer.alloc(16);
+            components.writeUInt32LE(0x1faad, 0);
+            components.writeUInt32LE(1, 4);
+            components.writeUInt32LE(0x1fac2, 8);
+            components.writeUInt32LE(1, 12);
+            subs.push(sub("CVPA", components), sub("VMAD", Buffer.alloc(8)));
+        }
+        return rec(s, id, subs);
+    })), grup("CONT", [rec("CONT", 0x1d0fb, [sub("EDID", txt("DN156_StarlightFootLocker01")), sub("OBND", Buffer.alloc(12)), sub("FULL", Buffer.from([0xfe, 0xee, 0xdd, 0xcc])), sub("MODL", txt("synthetic.nif")), sub("MODT", Buffer.alloc(12, 0x11)), sub("DATA", Buffer.alloc(5)), sub("SNAM", Buffer.alloc(4)), sub("QNAM", Buffer.alloc(4)), ...(options.dirtyContainer ? [sub("CNTO", Buffer.alloc(8))] : [])])]), grup("CELL", [rec("CELL", 0x1f7a9, [sub("EDID", txt("QASmoke")), sub("FULL", Buffer.from([0xfe, 0xee, 0xdd, 0xcc])), sub("XCLL", Buffer.alloc(136, 0x22)), sub("LTMP", Buffer.alloc(4)), sub("XCLW", Buffer.alloc(4)), sub("XCIM", Buffer.alloc(4))], options.compressed)])]);
 }
 
 // Deliberately independent decoder pins on-disk IDs, subgroup types and VMAD layout.
@@ -46,13 +60,13 @@ function inspect(bytes: Buffer): Array<{ sig: string; id: number; flags: number;
 describe("smoke fixture", () => {
 	it("authors new ordinary ESP records, nested cell groups and exact controlled sources", () => {
 		const bytes = buildSmokeFixture(master()), records = inspect(bytes), byId = (id: number) => records.find(r => r.id === id)!;
-		expect(records).toHaveLength(68); expect(records[0].flags).toBe(0);
+		expect(records).toHaveLength(581); expect(records[0].flags).toBe(0);
 		const headerData = bytes.subarray(24, 24 + bytes.readUInt32LE(4));
 		expect(headerData.includes(txt("Fallout4.esm"))).toBe(true); expect(headerData.includes(txt("LootMan.esp"))).toBe(true);
-		// 67 new records plus 22 GRUPs, excluding TES4 (xEdit counting semantics).
-		expect(records[0].subs.get("HEDR")!.readUInt32LE(4)).toBe(89);
-		expect(records[0].subs.get("HEDR")!.readUInt32LE(8)).toBe(0x915);
-		expect(new Set(records.slice(1).map(r => r.id)).size).toBe(67);
+		// 580 new records plus 22 GRUPs, excluding TES4 (xEdit counting semantics).
+		expect(records[0].subs.get("HEDR")!.readUInt32LE(4)).toBe(602);
+		expect(records[0].subs.get("HEDR")!.readUInt32LE(8)).toBe(0xc00);
+		expect(new Set(records.slice(1).map(r => r.id)).size).toBe(580);
 		expect(records.slice(1).every(r => r.id >>> 24 === 2)).toBe(true);
 		expect(records.filter(r => r.sig === "QUST")).toHaveLength(0);
 		expect(byId(0x02000800).path.slice(1)).toEqual([[2, 8], [3, 4]]);
@@ -75,6 +89,11 @@ describe("smoke fixture", () => {
 	});
     it("authors deterministic activation, exclusion assets and independent scrap recipes", () => {
         const records = inspect(buildSmokeFixture(master())), byId = (id: number) => records.find(record => record.id === id)!;
+        const featured = byId(0x02000841);
+        expect(featured.sig).toBe("MISC");
+        expect(featured.subs.get("KSIZ")!.readUInt32LE()).toBe(3);
+        const keywords = featured.subs.get("KWDA")!;
+        expect([0, 4, 8].map(offset => keywords.readUInt32LE(offset))).toEqual([0x135e6c, 0x1b3fac, 0xe9447]);
         const producer = byId(0x02000807);
         expect(producer.sig).toBe("ACTI");
         expect(producer.subs.get("VMAD")!.includes(Buffer.from("LTMN2:SmokeProducer"))).toBe(true);
@@ -97,6 +116,31 @@ describe("smoke fixture", () => {
             else expect(specimen.subs.get("FULL")!.toString()).toMatch(/^LootMan smoke /);
         }
     });
+	it("authors 512 distinct script-free pencils with the same CVPA as the ordinary specimen", () => {
+		const records = inspect(buildSmokeFixture(master()));
+		const pencil = records.find(record => record.id === 0x0200082b)!;
+		expect(pencil.subs.get("CVPA")).toEqual(Buffer.from("adfa010001000000c2fa010001000000", "hex"));
+		const stress = records.filter(record => record.id >= 0x02000a00 && record.id < 0x02000c00);
+		expect(stress.map(record => record.id)).toEqual(Array.from({ length: 512 }, (_, i) => 0x02000a00 + i));
+		for (const [i, record] of stress.entries()) {
+			expect(record.sig).toBe("MISC");
+			expect(record.flags).toBe(0);
+			expect(record.subs.get("EDID")).toEqual(txt(`LTMN_SmokeStressPencil${i}`));
+			expect(record.subs.get("CVPA")).toEqual(pencil.subs.get("CVPA"));
+			expect(record.subs.has("VMAD")).toBe(false);
+			expect(record.subs.has("OBTE")).toBe(false);
+		}
+	});
+	it("rejects an incorrect next ID or a stress pencil with changed components", () => {
+		const wrongNextId = buildSmokeFixture(master());
+		readSubrecords(readPluginRecords(wrongNextId)[0]).find(sub => sub.signature === "HEDR")!.data.writeUInt32LE(0x915, 8);
+		expect(() => verifySmokeFixture(wrongNextId)).toThrow(/next ID/);
+
+		const wrongComponents = buildSmokeFixture(master());
+		const lastPencil = readPluginRecords(wrongComponents).find(record => record.formId === 0x02000bff)!;
+		readSubrecords(lastPencil).find(sub => sub.signature === "CVPA")!.data.writeUInt32LE(2, 4);
+		expect(() => verifySmokeFixture(wrongComponents)).toThrow(/preserve pencil components/);
+	});
 	it("regenerates identically and accepts compressed donor data", () => { expect(buildSmokeFixture(master())).toEqual(buildSmokeFixture(master({ compressed: true }))); });
 	it("rejects donor identity drift before authoring", () => { expect(() => buildSmokeFixture(master({ wrongPencil: true }))).toThrow(/donor EDID/); });
 	it("rejects a donor with inherited inventory", () => { expect(() => buildSmokeFixture(master({ dirtyContainer: true }))).toThrow(/empty and script-free/); });

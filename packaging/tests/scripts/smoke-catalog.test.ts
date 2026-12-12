@@ -5,8 +5,8 @@ import { smokeDataSource } from "../../scripts/build-smoke.js";
 
 describe("full-feature smoke catalog", () => {
  it("pins the current inventory, distinct environment suites and unknown-suite failure", () => {
-  expect(SMOKE_CATALOG_VERSION).toBe("full-1");
-  expect(Object.fromEntries(SMOKE_SUITE_NAMES.map(suite=>[suite,getSmokeCases(suite).length]))).toEqual({all:168,workshop:16,menu:4,lifecycle:2,"fresh-install":1,uninstall:1,outdoor:4,"protected-world":1});
+  expect(SMOKE_CATALOG_VERSION).toBe("full-2");
+  expect(Object.fromEntries(SMOKE_SUITE_NAMES.map(suite=>[suite,getSmokeCases(suite).length]))).toEqual({all:172,workshop:16,menu:4,lifecycle:2,"fresh-install":1,uninstall:1,outdoor:4,"protected-world":1,"shipment-control":1,"shipment-uninstall":1,"inventory-stress":3,"workshop-timing-linked":1,"workshop-timing-unlinked":1});
   expect(()=>getSmokeCases("pickup")).toThrow(/Unknown/);
   expect(new Set(SMOKE_SCENARIOS.map(test=>test.id)).size).toBe(SMOKE_SCENARIOS.length);
  });
@@ -55,6 +55,32 @@ describe("full-feature smoke catalog", () => {
    expect(test.specimen).toBe("ingredient");
    expect(test.checks.find(check=>check.id === "received")).toEqual({id:"received",op:"delta",expected:1});
    expect(test.checks.find(check=>check.id === "source_remaining")?.expected).toBe(0);
+  }
+ });
+ it("pins floor and container shipment counts in both selected delivery modes", () => {
+  for (const [suffix, count, mode] of [["workshop", 1, 0], ["player", 1, 1], ["container_workshop", 3, 2], ["container_player", 3, 3]] as const) {
+   const entry = SMOKE_SCENARIOS.find(test => test.id === `delivery_shipment_${suffix}`)!;
+   expect(entry).toMatchObject({suite: "all", kind: "shipment", specimen: "shipment", value: mode});
+   expect(entry.checks).toEqual([
+    {id: "ready", op: "eq", expected: 1},
+    {id: "source_seeded", op: "eq", expected: count},
+    {id: "player", op: "delta", expected: 0},
+    {id: "pending", op: "eq", expected: 0},
+    {id: "received", op: "delta", expected: count},
+    {id: "total", op: "delta", expected: count},
+    {id: "source_remaining", op: "eq", expected: 0},
+    {id: "delayed_player", op: "delta", expected: 0},
+    {id: "delayed_pending", op: "eq", expected: 0},
+    {id: "delayed_workshop", op: "delta", expected: count},
+    {id: "delayed_total", op: "delta", expected: count},
+   ]);
+  }
+ });
+ it("preserves post-load scheduler evidence and tests exact shipment delivery after both loads", () => {
+  for (const entry of getSmokeCases("lifecycle")) {
+   const expected = Object.fromEntries(entry.checks.map(check => [check.id, check.expected]));
+   expect(expected).toMatchObject({load_ready: 1, source_ready: 1, shipment_remaining: 0, shipment_workshop: 1, shipment_player: 0, shipment_pending: 0, delayed_workshop: 1, delayed_total: 1});
+   if (entry.id === "lifecycle_load_scheduler") expect(expected).toMatchObject({pencil_received: 1, pencil_remaining: 0, shipment_auto_remaining: 0});
   }
  });
  it("snapshots exactly all readable configuration settings and generates contiguous suite ranges", () => {
