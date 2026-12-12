@@ -456,6 +456,11 @@ bool Function UnlinkAutoLinkedWorkshopLocation(string prefix)
 EndFunction
 
 Event ObjectReference.OnItemAdded(ObjectReference akSender, Form akBaseItem, int aiItemCount, ObjectReference akItemReference, ObjectReference akSourceContainer)
+    ; Unregistering does not protect a delivery already queued when the stash was returned.
+    If (properties.IsUninstalled || aiItemCount <= 0)
+        Return
+    EndIf
+
     ; Looted shipments must stay shipments until the player chooses to turn them
     ; into components. Moving one into the LootMan workshop container by the
     ; regular route can turn it into components on its own, so this handler
@@ -463,9 +468,16 @@ Event ObjectReference.OnItemAdded(ObjectReference akSender, Form akBaseItem, int
     ; workshop container with AddItem instead. DeliverLootManInventory leaves
     ; shipments to this handler.
     If (properties.ShipmentItemList.HasForm(akBaseItem))
-        LogSystemEvent("shipment_delivered", FormField("item", akBaseItem) + " count=" + aiItemCount)
+        int available = akSender.GetItemCount(akBaseItem)
+        If (available <= 0 || properties.IsUninstalled)
+            Return
+        EndIf
+        If (aiItemCount > available)
+            aiItemCount = available
+        EndIf
         akSender.RemoveItem(akBaseItem, aiItemCount, true)
         properties.LootManWorkshopRef.AddItem(akBaseItem, aiItemCount, true)
+        LogSystemEvent("shipment_delivered", FormField("item", akBaseItem) + " count=" + aiItemCount)
     EndIf
 EndEvent
 
@@ -522,18 +534,22 @@ Event OnTimer(int aiTimerId)
     If (aiTimerId == TIMER_NATIVE_PROBE)
         ProbeNativePlugin()
         WarnNativePluginMissing()
+    ElseIf (properties.IsUninstalled)
+        Return
     ElseIf (aiTimerId == TIMER_LOOTING)
         Looting()
         ResetLootingTimer()
     ElseIf (aiTimerId == TIMER_UPDATE)
         Update()
-        StartTimer(1, TIMER_UPDATE)
+        If (!properties.IsUninstalled)
+            StartTimer(1, TIMER_UPDATE)
+        EndIf
     ElseIf (aiTimerId == TIMER_INITIALIZE)
         Initialize()
     ElseIf (aiTimerId == TIMER_INSTALL)
         If (CanInstall())
             Install()
-        ElseIf (properties.IsNotInstalled)
+        ElseIf (properties.IsNotInstalled && !properties.IsUninstalled)
             StartTimer(10, TIMER_INSTALL)
         EndIf
     EndIf
@@ -658,11 +674,10 @@ Function Uninstall()
 
         LogSystemEvent("uninstall_started")
 
-        LTMN2:LootMan.ShowSystemMessage(MESSAGE_UNINSTALLED)
-
         LTMN2:Utils.MoveInventoryItems(properties.LootManRef, player, properties.ITEM_TYPE_ALL)
         LTMN2:Utils.MoveInventoryItems(properties.LootManWorkshopRef, player, properties.ITEM_TYPE_ALL)
 
+        LTMN2:LootMan.ShowSystemMessage(MESSAGE_UNINSTALLED)
         LogSystemEvent("uninstall_completed", "items_returned=true")
     Else
         ; The native item mover is unbound without lootman.dll, and any LootMan
@@ -750,6 +765,9 @@ Function Initialize()
     ; into; OnLocationChange does not fire for a save that starts in place.
     RememberLinkedWorkshop(LTMN2:Utils.GetCurrentWorkshop(player), "source=papyrus component=system event=initialize")
 
+    If (properties.IsUninstalled)
+        Return
+    EndIf
     StartTimer(1, TIMER_UPDATE)
     If (properties.WorkerInvokeInterval > 0)
         StartTimer(3, TIMER_LOOTING)
@@ -921,7 +939,7 @@ Function Looting(bool force = false)
     EndIf
 
     int enabledFormTypeMask = GetEnabledLootingFormTypeMask()
-    If (enabledFormTypeMask <= 0)
+    If (enabledFormTypeMask <= 0 || properties.IsUninstalled)
         Return
     EndIf
 
@@ -932,7 +950,7 @@ Function Looting(bool force = false)
 EndFunction
 
 Function ResetLootingTimer()
-    If (properties.WorkerInvokeInterval > 0)
+    If (!properties.IsUninstalled && properties.WorkerInvokeInterval > 0)
         StartTimer(properties.WorkerInvokeInterval, TIMER_LOOTING)
     EndIf
 EndFunction

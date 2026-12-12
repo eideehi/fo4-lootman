@@ -109,16 +109,11 @@ describe("system message policy", () => {
 	});
 
 	it("lets localized system messages bypass pickup pacing in native queue", () => {
-		const localizedTake = /bool\s+TakeNextLocalizedTextMessage\([^)]*\)\s*\{([\s\S]*?)\n\t\t\}/.exec(messageQueue);
-		const pickupTake = /bool\s+TakeNextPickupMessage\([^)]*\)\s*\{([\s\S]*?)\n\t\t\}/.exec(messageQueue);
-
-		expect(localizedTake, "missing localized system message dequeue path").not.toBeNull();
-		expect(pickupTake, "missing pickup message dequeue path").not.toBeNull();
-		expect(localizedTake![1]!).toContain("PendingMessageType::localizedText");
-		expect(localizedTake![1]!).not.toContain("lastPickupDisplayTime");
-		expect(pickupTake![1]!).toContain("lastPickupDisplayTime");
-		expect(pickupTake![1]!).toContain("kDisplayInterval");
-		expect(messageQueue).toContain("it->type == PendingMessageType::pickup");
+		const take = /bool\s+TakeNextMessage\([^)]*\)\s*\{([\s\S]*?)\n\t\t\}/.exec(messageQueue)?.[1] ?? "";
+		expect(take.match(/lock\(queueMutex\)/g)).toHaveLength(1);
+		expect(take).toMatch(/queue\.empty\(\)[\s\S]*return false;[\s\S]*PendingMessageType::localizedText[\s\S]*queue\.erase\(it\);[\s\S]*return true;/);
+		expect(take.slice(0, take.indexOf("return true;"))).not.toContain("lastPickupDisplayTime");
+		expect(take).toMatch(/return true;[\s\S]*now - lastPickupDisplayTime < kDisplayInterval[\s\S]*return false;[\s\S]*queue\.pop_front\(\);[\s\S]*lastPickupDisplayTime = now;/);
 	});
 
 	it("routes workshop link feedback through named immediate messages", () => {
@@ -173,5 +168,19 @@ describe("system message policy", () => {
 				`${key} in ja/LootMan_en.txt must match ja/LootMan_ja.txt`,
 			).toBe(japanese);
 		}
+	});
+
+	it("drops queued utility and delivery work after uninstall and checks again before restarting timers", () => {
+		const timer = extractPapyrusEvent(systemScript, "OnTimer");
+		expect(timer).toMatch(/ElseIf \(properties\.IsUninstalled\)\s*Return\s*ElseIf \(aiTimerId == TIMER_LOOTING\)/);
+		expect(timer).toMatch(/Update\(\)\s*If \(!properties\.IsUninstalled\)\s*StartTimer\(1, TIMER_UPDATE\)/);
+		expect(extractPapyrusFunction(systemScript, "ResetLootingTimer")).toContain("!properties.IsUninstalled &&");
+		const queued = extractPapyrusEvent(mcmScript, "OnTimer");
+		expect(queued).toMatch(/properties\.IsUninstalled\)\s*SetUtilityBusy\(false\)\s*Return[\s\S]*MoveItemsInternal\(\)/);
+		const uninstall = extractPapyrusFunction(mcmScript, "Uninstall");
+		expect(uninstall).toMatch(/CancelTimer\(TIMER_MOVE_ITEMS\)\s*CancelTimer\(TIMER_SCRAP_ITEMS\)\s*SetUtilityBusy\(false\)\s*system\.Uninstall\(\)/);
+		const shipment = extractPapyrusEvent(systemScript, "ObjectReference.OnItemAdded");
+		expect(shipment).toMatch(/available = akSender\.GetItemCount\(akBaseItem\)\s*If \(available <= 0 \|\| properties\.IsUninstalled\)\s*Return/);
+		expect(shipment).toMatch(/If \(aiItemCount > available\)\s*aiItemCount = available[\s\S]*akSender\.RemoveItem/);
 	});
 });

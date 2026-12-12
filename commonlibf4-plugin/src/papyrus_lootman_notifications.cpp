@@ -52,7 +52,11 @@ namespace papyrus_lootman
 
 		// Evaluate the O(1) checks before the notify_item pattern scan (MatchesAnyCached scans the
 		// user-supplied list on first encounter of each form); the OR result is unchanged.
-		const auto formType = form->GetFormType();
+		ENUM_FORM_ID formType{};
+		if (!TryGetFormTypeSafe(form, formType))
+		{
+			return false;
+		}
 		const auto categoryMask = injection_data::GetNotifyCategoryMask();
 		if ((categoryMask & GetNotifyCategoryBit(formType)) != 0)
 		{
@@ -66,7 +70,8 @@ namespace papyrus_lootman
 			return true;
 		}
 
-		return MatchesAnyCached(form, injection_data::notify_item, matchCache);
+		bool matched = false;
+		return TryMatchesAnyCachedSafe(form, injection_data::notify_item, matchCache, matched) && matched;
 	}
 
 	void QueueLootItemNotification(
@@ -81,7 +86,12 @@ namespace papyrus_lootman
 			return;
 		}
 
-		message_queue::Enqueue(form ? form->formID : 0, itemName.empty() ? GetFormName(form) : itemName, count);
+		TESFormID id = 0;
+		unsigned long fault = 0;
+		if (TryReadFormIDSafe(form, id, fault))
+		{
+			message_queue::Enqueue(id, itemName.empty() ? GetFormName(form) : itemName, count);
+		}
 	}
 
 	void ShowSystemMessage(std::monostate, std::int32_t messageId)
@@ -226,7 +236,8 @@ namespace papyrus_lootman
 		{
 			return false;
 		}
-		if (!properties::GetBool(properties::display_pickup_message, false))
+		// Skip display-name and equipment probes when no item could trigger a notification.
+		if (!properties::GetBool(properties::display_pickup_message, false) || !injection_data::HasNotifyFilters())
 		{
 			return false;
 		}
@@ -245,7 +256,10 @@ namespace papyrus_lootman
 	{
 		InventoryItemInfo info{};
 		info.totalCount = count;
-		if (!ref || !object || !IsEquipmentFormType(object->GetFormType()) || !ref->extraList)
+		ENUM_FORM_ID type{};
+		if (!ref || !object || !injection_data::GetNotifyLegendaryEquipment() ||
+			!TryGetFormTypeSafe(object, type) || !IsEquipmentFormType(type) ||
+			(injection_data::GetNotifyCategoryMask() & GetNotifyCategoryBit(type)) != 0 || !ref->extraList)
 		{
 			return info;
 		}

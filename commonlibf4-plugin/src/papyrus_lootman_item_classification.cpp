@@ -13,20 +13,17 @@ namespace papyrus_lootman
 	std::unordered_map<std::uint32_t, std::uint32_t> itemTypeCache;
 	std::once_flag itemTypeCacheInitFlag;
 
-	void BuildItemTypeCache()
+	struct ItemTypeProbe
 	{
-		auto* dataHandler = TESDataHandler::GetSingleton();
-		if (!dataHandler)
-		{
-			return;
-		}
+		const TESForm* form;
+		ENUM_FORM_ID type;
+		TESFormID formID = 0;
+		std::uint32_t itemType = 0;
+	};
 
-		const auto& alchemyForms = dataHandler->GetFormArray<AlchemyItem>();
-		const auto& bookForms = dataHandler->GetFormArray<TESObjectBOOK>();
-		const auto& miscForms = dataHandler->GetFormArray<TESObjectMISC>();
-		const auto& weaponForms = dataHandler->GetFormArray<TESObjectWEAP>();
-
-		auto classify = [](const TESForm* form, ENUM_FORM_ID type) -> std::uint32_t
+	static void ClassifyItemTypeCall(void* opaque)
+	{
+		const auto classify = [](const TESForm* form, ENUM_FORM_ID type) -> std::uint32_t
 		{
 			if (type == ENUM_FORM_ID::kALCH)
 			{
@@ -58,47 +55,48 @@ namespace papyrus_lootman
 			return 0;
 		};
 
+		auto& probe = *static_cast<ItemTypeProbe*>(opaque);
+		probe.formID = probe.form->formID;
+		probe.itemType = classify(probe.form, probe.type);
+	}
+
+	void BuildItemTypeCache()
+	{
+		auto* dataHandler = TESDataHandler::GetSingleton();
+		if (!dataHandler)
+		{
+			return;
+		}
+
+		const auto& alchemyForms = dataHandler->GetFormArray<AlchemyItem>();
+		const auto& bookForms = dataHandler->GetFormArray<TESObjectBOOK>();
+		const auto& miscForms = dataHandler->GetFormArray<TESObjectMISC>();
+		const auto& weaponForms = dataHandler->GetFormArray<TESObjectWEAP>();
+
 		itemTypeCache.clear();
 		itemTypeCache.reserve(alchemyForms.size() + bookForms.size() + miscForms.size() + weaponForms.size());
 
-		for (auto* form : alchemyForms)
+		// Catch a bad form ID or a re-raised keyword fault before it can escape
+		// std::call_once. A failed probe stays uncached for the usual per-item check.
+		const auto cacheForms = [](const auto& forms, ENUM_FORM_ID type)
 		{
-			if (form)
+			for (auto* form : forms)
 			{
-				itemTypeCache.insert_or_assign(form->formID, classify(form, ENUM_FORM_ID::kALCH));
+				ItemTypeProbe probe{ form, type };
+				if (form && ExecuteSehCallSafe(&ClassifyItemTypeCall, &probe))
+				{
+					itemTypeCache.insert_or_assign(probe.formID, probe.itemType);
+				}
 			}
-		}
-		for (auto* form : bookForms)
-		{
-			if (form)
-			{
-				itemTypeCache.insert_or_assign(form->formID, classify(form, ENUM_FORM_ID::kBOOK));
-			}
-		}
-		for (auto* form : miscForms)
-		{
-			if (form)
-			{
-				itemTypeCache.insert_or_assign(form->formID, classify(form, ENUM_FORM_ID::kMISC));
-			}
-		}
-		for (auto* form : weaponForms)
-		{
-			if (form)
-			{
-				itemTypeCache.insert_or_assign(form->formID, classify(form, ENUM_FORM_ID::kWEAP));
-			}
-		}
+		};
+		cacheForms(alchemyForms, ENUM_FORM_ID::kALCH);
+		cacheForms(bookForms, ENUM_FORM_ID::kBOOK);
+		cacheForms(miscForms, ENUM_FORM_ID::kMISC);
+		cacheForms(weaponForms, ENUM_FORM_ID::kWEAP);
 	}
 
 	void EnsureItemTypeCache()
 	{
-		// Never call this from inside an SEH-guarded frame: BuildItemTypeCache
-		// can re-raise a recoverable match-probe fault, and an SEH unwind that
-		// escapes through std::call_once leaves the once_flag permanently
-		// "in progress", deadlocking every later caller. All current call
-		// sites are unguarded native entry points, where a raise terminates
-		// the process instead of poisoning the flag.
 		std::call_once(itemTypeCacheInitFlag, &BuildItemTypeCache);
 	}
 

@@ -1,4 +1,5 @@
 #include "message_queue.h"
+#include "utility.h"
 
 #include <cctype>
 #include <cstdint>
@@ -195,7 +196,12 @@ namespace message_queue
 				});
 			}
 
-			auto file = dir / ("LootMan_" + language + ".txt");
+			std::wstring wideLanguage;
+			if (!REX::UTF8_TO_UTF16(language, wideLanguage))
+			{
+				wideLanguage = L"en";
+			}
+			auto file = dir / (L"LootMan_" + wideLanguage + L".txt");
 			// LoadTranslations runs inside F4SE_PLUGIN_LOAD, whose C entry point has no catch, and the
 			// path is partly built from the untrusted sLanguage INI value. The non-throwing exists()
 			// overload keeps a pathological/too-long path from throwing out of plugin load (startup CTD);
@@ -215,7 +221,7 @@ namespace message_queue
 			REX::DEBUG(
 				"source=native component=message_queue event=translations_loaded count={} path=\"{}\"",
 				translations.size(),
-				file.string());
+				utility::PathForLog(file));
 		}
 
 		std::int32_t SaturatingAdd(std::int32_t left, std::int32_t right)
@@ -277,9 +283,14 @@ namespace message_queue
 			lastPickupDisplayTime = {};
 		}
 
-		bool TakeNextLocalizedTextMessage(PendingMessage& out)
+		bool TakeNextMessage(PendingMessage& out)
 		{
 			std::lock_guard lock(queueMutex);
+			if (queue.empty())
+			{
+				return false;
+			}
+
 			for (auto it = queue.begin(); it != queue.end(); ++it)
 			{
 				if (it->type == PendingMessageType::localizedText)
@@ -290,40 +301,17 @@ namespace message_queue
 				}
 			}
 
-			return false;
-		}
-
-		bool TakeNextPickupMessage(PendingMessage& out)
-		{
-			std::lock_guard lock(queueMutex);
+			// Only pickups remain. The oldest one is at the front.
 			const auto now = SteadyClock::now();
 			if (now - lastPickupDisplayTime < kDisplayInterval)
 			{
 				return false;
 			}
 
-			for (auto it = queue.begin(); it != queue.end(); ++it)
-			{
-				if (it->type == PendingMessageType::pickup)
-				{
-					out = std::move(*it);
-					queue.erase(it);
-					lastPickupDisplayTime = now;
-					return true;
-				}
-			}
-
-			return false;
-		}
-
-		bool TakeNextMessage(PendingMessage& out)
-		{
-			if (TakeNextLocalizedTextMessage(out))
-			{
-				return true;
-			}
-
-			return TakeNextPickupMessage(out);
+			out = std::move(queue.front());
+			queue.pop_front();
+			lastPickupDisplayTime = now;
+			return true;
 		}
 
 		void Tick()

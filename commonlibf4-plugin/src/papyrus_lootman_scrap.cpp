@@ -255,11 +255,10 @@ namespace papyrus_lootman
 			BGSInventoryItem::Stack* nextStack = nullptr;
 			return TryGetNextStackSafe(stack, nextStack) ? nextStack : nullptr;
 		};
-		if (!inventoryOwner || itemType > all_item)
+		if (!inventoryOwner || itemType == 0 || itemType > all_item)
 		{
 			return scrappableItems;
 		}
-		EnsureItemTypeCache();
 
 		auto* inventoryList = inventoryOwner->inventoryList;
 		if (!inventoryList)
@@ -283,38 +282,39 @@ namespace papyrus_lootman
 
 		for (auto& item : inventoryList->data)
 		{
-			auto* form = item.object;
-			auto* object = form ? form->As<TESBoundObject>() : nullptr;
-			if (!form || !object)
-			{
-				continue;
-			}
-
-			const auto formType = form->GetFormType();
-			if (!IsScrappableInventoryFormType(formType) ||
-			    !IsPlayable(form) ||
-			    !IsFormTypeMatchesItemType(formType, itemType) ||
-			    HasKeyword(form, keyword::unscrappableObject, nullptr) ||
-			    HasKeyword(form, keyword::featuredItem, nullptr))
-			{
-				continue;
-			}
-
-			if (ownerIsPlayer && form->formID == 0x0F)
+			TESBoundObject* form = nullptr;
+			TESBoundObject* object = nullptr;
+			ENUM_FORM_ID formType{};
+			bool formIsFavorite = false;
+			if (!TryReadEngineData([&] {
+				form = item.object;
+				if (!form) return;
+				formType = form->GetFormType();
+				if (!IsScrappableInventoryFormType(formType) ||
+					!IsPlayable(form) ||
+					!IsFormTypeMatchesItemType(formType, itemType) ||
+					HasKeyword(form, keyword::unscrappableObject, nullptr) ||
+					HasKeyword(form, keyword::featuredItem, nullptr) ||
+					(ownerIsPlayer && form->formID == 0x0F))
+				{
+					return;
+				}
+				formIsFavorite = ownerIsPlayer && IsFavorite(form);
+				object = form->As<TESBoundObject>();
+			}) || !object)
 			{
 				continue;
 			}
 
 			if (formType == ENUM_FORM_ID::kMISC)
 			{
-				auto* miscObject = form->As<TESObjectMISC>();
-				if (!miscObject || !miscObject->componentData)
+				TESObjectMISC* miscObject = nullptr;
+				if (!TryReadEngineData([&] { miscObject = form->As<TESObjectMISC>(); }) || !miscObject)
 				{
 					continue;
 				}
 
-				const bool formIsFavorite = ownerIsPlayer && IsFavorite(form);
-				const bool hasFavoriteStack = ownerIsPlayer && HasInventoryFavoriteStack(item);
+				const bool hasFavoriteStack = formIsFavorite && HasInventoryFavoriteStack(item);
 				bool retainedFormFavorite = false;
 				std::vector<ScrapInventoryItem> itemEntries;
 				itemEntries.reserve(4);
@@ -327,7 +327,7 @@ namespace papyrus_lootman
 					{
 						REX::WARN(
 							"source=native component=scrap event=stack_skipped reason=stack_info_exception item={:08X}",
-							form->formID);
+							FormIDForLog(form));
 						continue;
 					}
 
@@ -355,19 +355,25 @@ namespace papyrus_lootman
 					}
 
 					componentData.clear();
-					for (auto& [componentForm, componentValue] : *miscObject->componentData)
-					{
-						auto* component = componentForm ? componentForm->As<BGSComponent>() : nullptr;
-						if (!component || componentValue.i <= 0)
+					if (!TryReadEngineData([&] {
+						if (!miscObject->componentData) return;
+						for (auto& [componentForm, componentValue] : *miscObject->componentData)
 						{
-							continue;
-						}
+							auto* component = componentForm ? componentForm->As<BGSComponent>() : nullptr;
+							if (!component || componentValue.i <= 0)
+							{
+								continue;
+							}
 
-						// Per item; ApplyScrapInventoryItems multiplies by the scrapped count.
-						AddRawComponentCount(
-							componentData,
-							component,
-							static_cast<std::uint64_t>(componentValue.i));
+							// Per item; ApplyScrapInventoryItems multiplies by the scrapped count.
+							AddRawComponentCount(
+								componentData,
+								component,
+								static_cast<std::uint64_t>(componentValue.i));
+						}
+					}))
+					{
+						continue;
 					}
 
 					if (!componentData.empty())
@@ -393,12 +399,16 @@ namespace papyrus_lootman
 			}
 
 			baseComponentData.clear();
-			ExtractConstructibleComponents(
-				constructible_object::FromCreatedObjectId(form->formID),
-				baseComponentData);
+			if (!TryReadEngineData([&] {
+				ExtractConstructibleComponents(
+					constructible_object::FromCreatedObjectId(form->formID),
+					baseComponentData);
+			}))
+			{
+				continue;
+			}
 
-			const bool formIsFavorite = ownerIsPlayer && IsFavorite(form);
-			const bool hasFavoriteStack = ownerIsPlayer && HasInventoryFavoriteStack(item);
+			const bool hasFavoriteStack = formIsFavorite && HasInventoryFavoriteStack(item);
 			bool retainedFormFavorite = false;
 			std::vector<ScrapInventoryItem> itemEntries;
 			itemEntries.reserve(4);
@@ -410,7 +420,7 @@ namespace papyrus_lootman
 				{
 					REX::WARN(
 						"source=native component=scrap event=stack_skipped reason=stack_info_exception item={:08X}",
-						form->formID);
+						FormIDForLog(form));
 					continue;
 				}
 
@@ -451,8 +461,9 @@ namespace papyrus_lootman
 				else
 				{
 					REX::WARN(
-						"source=native component=scrap event=mod_components_skipped reason=mod_extract_exception item={:08X}",
-						form->formID);
+						"source=native component=scrap event=stack_skipped reason=mod_extract_exception item={:08X}",
+						FormIDForLog(form));
+					continue;
 				}
 
 				if (componentData.empty())
@@ -533,12 +544,29 @@ namespace papyrus_lootman
 			// MISC yields linear in the count.
 			for (const auto& [component, rawCount] : entry.componentData)
 			{
-				const auto adjustedCount = GetAdjustedScrapComponentCount(
-					component,
-					rawCount,
-					entry.isMisc,
-					entry.componentData.size());
-				auto* scrapItem = component ? component->scrapItem : nullptr;
+				std::uint32_t adjustedCount = 0;
+				TESObjectMISC* scrapItem = nullptr;
+				if (!TryReadEngineData([&] {
+					adjustedCount = GetAdjustedScrapComponentCount(
+						component,
+						rawCount,
+						entry.isMisc,
+						entry.componentData.size());
+					scrapItem = component ? component->scrapItem : nullptr;
+				}))
+				{
+					awards.clear();
+					break;
+				}
+				if (scrapItem && adjustedCount > 0)
+				{
+					ENUM_FORM_ID type{};
+					if (!TryGetFormTypeSafe(scrapItem, type) || type != ENUM_FORM_ID::kMISC)
+					{
+						awards.clear();
+						break;
+					}
+				}
 				AddAwardedComponent(
 					awards,
 					scrapItem,
@@ -560,9 +588,9 @@ namespace papyrus_lootman
 				{
 					REX::WARN(
 						"source=native component=scrap event=component_insert_failed reason=add_exception owner={:08X} source_item={:08X} component={:08X} count={}",
-						inventoryOwner->formID,
-						entry.form->formID,
-						scrapItem ? scrapItem->formID : 0,
+						FormIDForLog(inventoryOwner),
+						FormIDForLog(entry.form),
+						FormIDForLog(scrapItem),
 						count);
 					addedAll = false;
 					break;
@@ -575,8 +603,8 @@ namespace papyrus_lootman
 				const auto rollbackSucceeded = RollBackAwardedComponents(componentReceiver, addedAwards);
 				REX::WARN(
 					"source=native component=scrap event=source_retained reason=component_insert_failed owner={:08X} source_item={:08X} inserted_components={} rollback_succeeded={}",
-					inventoryOwner->formID,
-					entry.form->formID,
+					FormIDForLog(inventoryOwner),
+					FormIDForLog(entry.form),
 					addedAwards.size(),
 					rollbackSucceeded);
 				continue;
@@ -598,8 +626,8 @@ namespace papyrus_lootman
 				const auto rollbackSucceeded = RollBackAwardedComponents(componentReceiver, addedAwards);
 				REX::WARN(
 					"source=native component=scrap event=source_removal_failed owner={:08X} source_item={:08X} count={} stack={} before={} after={} got_before={} got_after={} rollback_succeeded={}",
-					inventoryOwner->formID,
-					entry.form->formID,
+					FormIDForLog(inventoryOwner),
+					FormIDForLog(entry.form),
 					entry.count,
 					entry.stackIndex ? static_cast<std::int32_t>(*entry.stackIndex) : -1,
 					beforeCount,
@@ -664,14 +692,13 @@ namespace papyrus_lootman
 		return flattened;
 	}
 
-	std::vector<std::int32_t> ScrapInventoryItemsWithResults(
-		std::monostate,
+	static ScrapComponentTotals ScrapInventoryItemsImpl(
 		TESObjectREFR* inventoryOwner,
 		TESObjectREFR* componentReceiver,
 		std::uint32_t itemType)
 	{
 		const auto startedAt = Clock::now();
-		if (!inventoryOwner || !componentReceiver || itemType > all_item)
+		if (!inventoryOwner || !componentReceiver || itemType == 0 || itemType > all_item)
 		{
 			return {};
 		}
@@ -698,15 +725,24 @@ namespace papyrus_lootman
 		{
 			REX::DEBUG(
 				"source=native component=scrap event=summary owner={:08X} receiver={:08X} item_type={} candidates={} components={} elapsed_ms={:.3f}",
-				inventoryOwner->formID,
-				componentReceiver->formID,
+				FormIDForLog(inventoryOwner),
+				FormIDForLog(componentReceiver),
 				itemType,
 				scrappableItems.size(),
 				componentTotals.size(),
 				ElapsedMilliseconds(startedAt));
 		}
 
-		return FlattenScrapComponentTotals(componentTotals);
+		return componentTotals;
+	}
+
+	std::vector<std::int32_t> ScrapInventoryItemsWithResults(
+		std::monostate,
+		TESObjectREFR* inventoryOwner,
+		TESObjectREFR* componentReceiver,
+		std::uint32_t itemType)
+	{
+		return FlattenScrapComponentTotals(ScrapInventoryItemsImpl(inventoryOwner, componentReceiver, itemType));
 	}
 
 	void ScrapInventoryItems(
@@ -715,11 +751,7 @@ namespace papyrus_lootman
 		TESObjectREFR* componentReceiver,
 		std::uint32_t itemType)
 	{
-		(void)ScrapInventoryItemsWithResults(
-			std::monostate{},
-			inventoryOwner,
-			componentReceiver,
-			itemType);
+		(void)ScrapInventoryItemsImpl(inventoryOwner, componentReceiver, itemType);
 	}
 
 }

@@ -1,5 +1,7 @@
 #include "properties.h"
 #include "utility.h"
+#include "terminal_labels.h"
+#include "papyrus_lootman_internal.h"
 
 #include <atomic>
 #include <shared_mutex>
@@ -9,7 +11,8 @@ namespace properties
 	// Resolved on the main thread in Initialize() (kGameLoaded) but read from VM worker threads via
 	// GetPapyrusProperty(); kept atomic so a reload cannot tear the pointer out from under a reader.
 	std::atomic<RE::TESForm*> propertiesQuest = nullptr;
-	RE::TESObjectREFR* lootManWorkshopRef = nullptr;
+	RE::TESFormID lootManWorkshopID = 0;
+	std::uint32_t propertyEpoch = 0;
 	// Read-mostly (written only by Initialize()/Update() on MCM/load events) but read per-container from
 	// concurrent VM worker threads; a shared_mutex lets those reads run in parallel instead of
 	// serializing on an exclusive lock, matching the vendor_chest cache.
@@ -168,15 +171,19 @@ namespace properties
 		return result;
 	}
 
-	RE::TESObjectREFR* GetObjectReferenceProperty(const char* propertyName)
+	RE::TESFormID GetObjectReferenceID(const char* propertyName)
 	{
 		RE::BSScript::Variable value;
 		if (!GetPapyrusProperty(propertyName, value))
 		{
-			return nullptr;
+			return 0;
 		}
 
-		return RE::BSScript::UnpackVariable<RE::TESObjectREFR>(value);
+		// Read the ID while the VM variable still owns the reference.
+		auto* ref = RE::BSScript::UnpackVariable<RE::TESObjectREFR>(value);
+		RE::TESFormID id = 0;
+		unsigned long fault = 0;
+		return ref && papyrus_lootman::TryReadFormIDSafe(ref, id, fault) ? id : 0;
 	}
 
 	Value Get(const Key key)
@@ -211,8 +218,21 @@ namespace properties
 
 	RE::TESObjectREFR* GetLootManWorkshopRef()
 	{
-		std::shared_lock<std::shared_mutex> guard(lock);
-		return lootManWorkshopRef;
+		RE::TESFormID id = 0;
+		{
+			std::shared_lock<std::shared_mutex> guard(lock);
+			id = lootManWorkshopID;
+		}
+		return id ? RE::TESForm::GetFormByID<RE::TESObjectREFR>(id) : nullptr;
+	}
+
+	void ResetForLoad(std::uint32_t epoch)
+	{
+		std::unique_lock<std::shared_mutex> guard(lock);
+		propertyEpoch = epoch;
+		valuesResolved.store(false, std::memory_order_release);
+		papyrusProperties.clear();
+		lootManWorkshopID = 0;
 	}
 
 	void Initialize()
@@ -220,25 +240,20 @@ namespace properties
 		// LTMN_Properties is a fixed quest record in LootMan.esp; native code reads its script properties directly.
 		auto* quest = utility::LookupForm("LootMan.esp|000F9A");
 		propertiesQuest.store(quest, std::memory_order_release);
-		valuesResolved.store(false, std::memory_order_release);
-		{
-			std::unique_lock<std::shared_mutex> guard(lock);
-			papyrusProperties.clear();
-			lootManWorkshopRef = nullptr;
-		}
+		ResetForLoad(terminal_labels::CurrentLoadEpoch());
 		if (!quest)
 		{
 			REX::WARN("source=native component=properties event=properties_quest_resolution_failed form=LootMan.esp|000F9A");
 		}
 	}
 
-	void Update(const char* key)
+	void Update(const char* key, std::uint32_t epoch)
 	{
 		const auto updateProperty = std::string(key ? key : "");
 		const bool updateAll = updateProperty.empty();
 		// Collect first, then publish under lock so readers never observe partially refreshed settings.
 		std::unordered_map<Key, Value> updates;
-		RE::TESObjectREFR* updatedLootManWorkshopRef = nullptr;
+		RE::TESFormID updatedLootManWorkshopID = 0;
 		bool updateLootManWorkshopRef = false;
 
 		auto propertyName = "IsInstalled";
@@ -431,8 +446,8 @@ namespace properties
 		if (updateAll || propertyName == updateProperty)
 		{
 			updateLootManWorkshopRef = true;
-			updatedLootManWorkshopRef = GetObjectReferenceProperty(propertyName);
-			if (!updatedLootManWorkshopRef)
+			updatedLootManWorkshopID = GetObjectReferenceID(propertyName);
+			if (!updatedLootManWorkshopID)
 			{
 				REX::WARN(
 					"source=native component=properties event=native_property_resolution_failed script=LTMN2:Properties property=\"{}\"",
@@ -440,6 +455,26 @@ namespace properties
 			}
 		}
 
+		if (updates.empty() && !updateLootManWorkshopRef)
+		{
+			// Unknown property names are ignored so Papyrus can call the hook for every MCM setting safely.
+			return;
+		}
+
+		std::unique_lock<std::shared_mutex> guard(lock);
+		// A VM read that straddles a load must not overwrite the incoming session.
+		if (epoch != propertyEpoch)
+		{
+			return;
+		}
+		for (auto& [propertyKey, value] : updates)
+		{
+			papyrusProperties[propertyKey] = value;
+		}
+		if (updateLootManWorkshopRef)
+		{
+			lootManWorkshopID = updatedLootManWorkshopID;
+		}
 		if (updateAll)
 		{
 			// A full update that could not reach the property object leaves every value
@@ -450,22 +485,6 @@ namespace properties
 			valuesResolved.store(
 				witness != updates.end() && witness->second.type != null,
 				std::memory_order_release);
-		}
-
-		if (updates.empty() && !updateLootManWorkshopRef)
-		{
-			// Unknown property names are ignored so Papyrus can call the hook for every MCM setting safely.
-			return;
-		}
-
-		std::unique_lock<std::shared_mutex> guard(lock);
-		for (auto& [propertyKey, value] : updates)
-		{
-			papyrusProperties[propertyKey] = value;
-		}
-		if (updateLootManWorkshopRef)
-		{
-			lootManWorkshopRef = updatedLootManWorkshopRef;
 		}
 	}
 }

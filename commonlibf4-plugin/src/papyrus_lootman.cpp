@@ -41,8 +41,9 @@ namespace papyrus_lootman
 			&TransferLootableInventoryItems, false, false);
 		vm->BindNativeMethod("LTMN2:LootMan"sv, "TransferInventoryItems"sv,
 			&TransferInventoryItems, false, false);
+		// UI::menuMode and VATS::mode are non-atomic engine state. Keep the query off tasklets.
 		vm->BindNativeMethod("LTMN2:LootMan"sv, "IsLootingSafe"sv,
-			&IsLootingSafe, true, false);
+			&IsLootingSafe, false, false);
 		vm->BindNativeMethod("LTMN2:LootMan"sv, "MoveInventoryItem"sv,
 			&MoveInventoryItem, false, false);
 		vm->BindNativeMethod("LTMN2:LootMan"sv, "MoveInventoryItems"sv,

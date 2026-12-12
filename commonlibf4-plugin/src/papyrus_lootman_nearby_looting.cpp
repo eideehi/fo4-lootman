@@ -4,8 +4,10 @@
 #include <cstdint>
 #include <limits>
 #include <mutex>
+#include <utility>
 #include <vector>
 
+#include "log_settings.h"
 #include "properties.h"
 
 namespace papyrus_lootman
@@ -78,6 +80,7 @@ namespace papyrus_lootman
 		std::vector<ObjectEntry>& buffer)
 	{
 		const auto maxDistanceSq = maxDistance * maxDistance;
+		std::vector<NiPointer<TESObjectREFR>> snapshot;
 		auto collect = [&](TESObjectCELL* cell)
 		{
 			if (!cell) return;
@@ -96,11 +99,10 @@ namespace papyrus_lootman
 				}
 			}
 
-			std::vector<NiPointer<TESObjectREFR>> snapshot;
 			{
 				BSAutoLock guard(cell->spinLock);
 				snapshot.reserve(cell->references.size());
-				for (auto& objPtr : cell->references)
+				for (const auto& objPtr : cell->references)
 				{
 					snapshot.push_back(objPtr);
 				}
@@ -134,9 +136,11 @@ namespace papyrus_lootman
 				auto distSq = dx * dx + dy * dy + dz * dz;
 				if (distSq > 0.0f && distSq <= maxDistanceSq)
 				{
-					buffer.push_back({ objPtr, distSq });
+					buffer.push_back({ std::move(objPtr), distSq });
 				}
 			}
+			// Release rejected references outside the cell lock and reuse storage for the next cell.
+			snapshot.clear();
 		};
 
 		auto parentCell = actorRef ? actorRef->GetParentCell() : nullptr;
@@ -234,7 +238,7 @@ namespace papyrus_lootman
 			static_cast<int>(kMaxItemsProcessedPerThreadLimit));
 		auto maxItemsProcessedPerThread = static_cast<std::size_t>(maxItemsClamped);
 
-		if (maxDistance < 1.0f)
+		if (!(maxDistance >= 1.0F))
 		{
 			return result;
 		}
@@ -437,11 +441,8 @@ namespace papyrus_lootman
 			{
 				if (IsReferenceLockedForLooting(ref))
 				{
-					// When capacity tracking is enabled but the weight reads failed,
-					// CanAccept rejects every item and the transfer below cannot move
-					// anything: skip instead of spending bobby pins on an unlock
-					// whose loot could never be accepted.
-					if (capacity.enabled && !capacity.valid)
+					// Spare the pin if even a weightless item would be rejected.
+					if (!capacity.CanAcceptAny())
 					{
 						continue;
 					}
@@ -516,7 +517,13 @@ namespace papyrus_lootman
 				// trigger ammo, generator fusion cores) must be looted through engine
 				// activation; the world-reference transfer would tombstone the ref and
 				// bypass the activation semantics the deferred path preserves.
-				const bool looted = IsDeferredActivationAmmoCandidate(ref, baseForm)
+				bool deferred = false;
+				if (actualFormType == ENUM_FORM_ID::kAMMO &&
+					!TryReadEngineData([&] { deferred = IsDeferredActivationAmmoCandidate(ref, baseForm); }))
+				{
+					continue;
+				}
+				const bool looted = deferred
 					? TryLootDeferredActivationAmmoReference(ref, dest, player, playPickupSound, &capacity)
 					: TryLootWorldReference(ref, dest, player, playPickupSound, &capacity);
 				if (looted)
@@ -526,12 +533,15 @@ namespace papyrus_lootman
 			}
 		}
 
-		REX::DEBUG(
-			"source=native component=loot_nearby event=references_summary form_type={} candidates={} successful_objects={} moved_stacks={}",
-			formType,
-			candidateCount,
-			successfulObjects,
-			movedStacks);
+		if (log_settings::ShouldLog(static_cast<std::int32_t>(spdlog::level::debug)))
+		{
+			REX::DEBUG(
+				"source=native component=loot_nearby event=references_summary form_type={} candidates={} successful_objects={} moved_stacks={}",
+				formType,
+				candidateCount,
+				successfulObjects,
+				movedStacks);
+		}
 
 		return static_cast<std::int32_t>(
 			std::min<std::size_t>(
@@ -557,7 +567,7 @@ namespace papyrus_lootman
 		BGSPerk* locksmith04)
 	{
 		std::vector<std::int32_t> result(kLootPassResultSize, 0);
-		if (!player || !dest || enabledFormTypeMask == 0)
+		if (!player || !dest || enabledFormTypeMask == 0 || properties::GetBool(properties::is_uninstalled))
 		{
 			return result;
 		}
@@ -567,19 +577,17 @@ namespace papyrus_lootman
 		{
 			return result;
 		}
-		// The script's IsLootingSafe() ran on the VM thread before this call was queued to the main
-		// thread; a menu or VATS playback can have started in between, so check it again here.
+		// A menu or VATS playback can start between the script's safety check and this call.
 		if (!IsLootingSafe({}))
 		{
 			return result;
 		}
 
-		EnsureItemTypeCache();
 		auto propsSnapshot = PropertiesSnapshot::Capture();
 		auto origin = player->GetPosition();
 		auto lootingRange = std::clamp(properties::GetFloat(properties::looting_range), 0.0F, 200.0F);
 		auto maxDistance = lootingRange * 100.0F;
-		if (maxDistance < 1.0F)
+		if (!(maxDistance >= 1.0F))
 		{
 			return result;
 		}
@@ -596,6 +604,31 @@ namespace papyrus_lootman
 				return (FormTypeToEnabledBit(formType) & enabledFormTypeMask) != 0;
 			},
 			buffer);
+
+		const bool debugLogging = log_settings::ShouldLog(static_cast<std::int32_t>(spdlog::level::debug));
+		const auto logSummary = [&](double elapsedMs)
+		{
+			REX::DEBUG(
+				"source=native component=loot_nearby event=enabled_references_summary enabled_mask={} candidates={} processed={} successful_objects={} moved_stacks={} hit_object_limit={} hit_time_budget={} elapsed_ms={:.3f}",
+				enabledFormTypeMask,
+				result[kLootPassResultCandidateObjects],
+				result[kLootPassResultProcessedObjects],
+				result[kLootPassResultSuccessfulObjects],
+				result[kLootPassResultMovedStacks],
+				result[kLootPassResultHitObjectLimit],
+				result[kLootPassResultHitTimeBudget],
+				elapsedMs);
+		};
+		if (buffer.empty())
+		{
+			if (debugLogging)
+			{
+				logSummary(0.0);
+			}
+			return result;
+		}
+
+		EnsureItemTypeCache();
 		std::sort(
 			buffer.begin(),
 			buffer.end(),
@@ -795,11 +828,8 @@ namespace papyrus_lootman
 			{
 				if (IsReferenceLockedForLooting(ref))
 				{
-					// When capacity tracking is enabled but the weight reads failed,
-					// CanAccept rejects every item and the transfer below cannot move
-					// anything: skip instead of spending bobby pins on an unlock
-					// whose loot could never be accepted.
-					if (capacity.enabled && !capacity.valid)
+					// Spare the pin if even a weightless item would be rejected.
+					if (!capacity.CanAcceptAny())
 					{
 						markProcessed();
 						continue;
@@ -897,16 +927,26 @@ namespace papyrus_lootman
 						// naming it "held" made a healthy loot read like a suppression in the
 						// log. The skip itself stays silent on purpose - it would repeat every
 						// pass for as long as the hold lasts.
-						REX::DEBUG(
-							"source=native component=loot_nearby event=activation_hold_armed reason=attempt_limit ref={:08X} base={:08X}",
-							ref->formID,
-							baseForm->formID);
+						if (debugLogging)
+						{
+							REX::DEBUG(
+								"source=native component=loot_nearby event=activation_hold_armed reason=attempt_limit ref={:08X} base={:08X}",
+								ref->formID,
+								baseForm->formID);
+						}
 					}
 				}
 			}
 			else if (UsesWorldReferenceTransfer(actualFormType))
 			{
-				successful = IsDeferredActivationAmmoCandidate(ref, baseForm)
+				bool deferred = false;
+				if (actualFormType == ENUM_FORM_ID::kAMMO &&
+					!TryReadEngineData([&] { deferred = IsDeferredActivationAmmoCandidate(ref, baseForm); }))
+				{
+					markProcessed();
+					continue;
+				}
+				successful = deferred
 					? TryLootDeferredActivationAmmoReference(ref, dest, player, playPickupSound, &capacity)
 					: TryLootWorldReference(ref, dest, player, playPickupSound, &capacity);
 			}
@@ -947,16 +987,10 @@ namespace papyrus_lootman
 
 		result[kLootPassResultHitObjectLimit] = budget.hitObjectLimit ? 1 : 0;
 		result[kLootPassResultHitTimeBudget] = budget.hitTimeBudget ? 1 : 0;
-		REX::DEBUG(
-			"source=native component=loot_nearby event=enabled_references_summary enabled_mask={} candidates={} processed={} successful_objects={} moved_stacks={} hit_object_limit={} hit_time_budget={} elapsed_ms={:.3f}",
-			enabledFormTypeMask,
-			result[kLootPassResultCandidateObjects],
-			result[kLootPassResultProcessedObjects],
-			result[kLootPassResultSuccessfulObjects],
-			result[kLootPassResultMovedStacks],
-			result[kLootPassResultHitObjectLimit],
-			result[kLootPassResultHitTimeBudget],
-			ElapsedMilliseconds(budget.startedAt));
+		if (debugLogging)
+		{
+			logSummary(ElapsedMilliseconds(budget.startedAt));
+		}
 		return result;
 	}
 

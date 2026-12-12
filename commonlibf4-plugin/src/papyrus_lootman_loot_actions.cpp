@@ -1,5 +1,7 @@
 #include "papyrus_lootman_internal.h"
+#include "papyrus_lootman_extra_data.h"
 
+#include "log_settings.h"
 #include <algorithm>
 #include <cstdint>
 #include <string>
@@ -30,7 +32,9 @@ namespace papyrus_lootman
 		float unitWeight = 0.0F;
 		if (capacity && capacity->enabled)
 		{
-			if (!TryGetItemUnitWeightSafe(object, GetInstanceData(ref), unitWeight) ||
+			TBO_InstanceData* instance = nullptr;
+			if (!TryReadEngineData([&] { instance = GetInstanceData(ref); }) ||
+				!TryGetItemUnitWeightSafe(object, instance, unitWeight) ||
 				!capacity->CanAccept(unitWeight, worldCount, acceptedWeight))
 			{
 				return false;
@@ -60,10 +64,10 @@ namespace papyrus_lootman
 		{
 			REX::WARN(
 				"source=native component=loot_nearby event=world_ref_add_failed ref={:08X} base={:08X} count={} dest={:08X}",
-				ref->formID,
-				object->formID,
+				FormIDForLog(ref),
+				FormIDForLog(object),
 				worldCount,
-				dest->formID);
+				FormIDForLog(dest));
 			return false;
 		}
 
@@ -86,8 +90,8 @@ namespace papyrus_lootman
 		{
 			REX::WARN(
 				"source=native component=loot_nearby event=world_transfer_verification_inconclusive ref={:08X} base={:08X} count={} got_before={} got_after={}",
-				ref->formID,
-				object->formID,
+				FormIDForLog(ref),
+				FormIDForLog(object),
 				worldCount,
 				gotBefore,
 				gotAfter);
@@ -121,8 +125,8 @@ namespace papyrus_lootman
 
 		REX::WARN(
 			"source=native component=loot_nearby event=world_transfer_verification_failed ref={:08X} base={:08X} count={} before={} after={} got_before={} got_after={}",
-			ref->formID,
-			object->formID,
+			FormIDForLog(ref),
+			FormIDForLog(object),
 			worldCount,
 			beforeCount,
 			afterCount,
@@ -155,7 +159,9 @@ namespace papyrus_lootman
 		float unitWeight = 0.0F;
 		if (capacity && capacity->enabled)
 		{
-			if (!TryGetItemUnitWeightSafe(object, GetInstanceData(ref), unitWeight) ||
+			TBO_InstanceData* instance = nullptr;
+			if (!TryReadEngineData([&] { instance = GetInstanceData(ref); }) ||
+				!TryGetItemUnitWeightSafe(object, instance, unitWeight) ||
 				!capacity->CanAccept(unitWeight, worldCount, acceptedWeight))
 			{
 				return false;
@@ -210,8 +216,8 @@ namespace papyrus_lootman
 		{
 			REX::WARN(
 				"source=native component=loot_nearby event=deferred_activation_relay_skipped reason=unverified_player_delta ref={:08X} item={:08X} assumed_count={} got_before={} got_after={}",
-				ref->formID,
-				object->formID,
+				FormIDForLog(ref),
+				FormIDForLog(object),
 				movedCount,
 				gotPlayerBefore,
 				gotPlayerAfter);
@@ -233,9 +239,9 @@ namespace papyrus_lootman
 					{
 						REX::WARN(
 							"source=native component=loot_nearby event=deferred_activation_transfer_failed player={:08X} dest={:08X} item={:08X} remaining={}",
-							player->formID,
-							dest->formID,
-							object->formID,
+							FormIDForLog(player),
+							FormIDForLog(dest),
+							FormIDForLog(object),
 							remaining);
 						break;
 					}
@@ -328,27 +334,36 @@ namespace papyrus_lootman
 			float unitWeight = 0.0F;
 			if (!expectedItem)
 			{
-				REX::DEBUG(
-					"source=native component=loot_nearby event=activation_skipped reason=no_produce_item ref={:08X} base={:08X}",
-					ref ? ref->formID : 0,
-					baseObject ? baseObject->formID : 0);
+				if (log_settings::ShouldLog(static_cast<std::int32_t>(spdlog::level::debug)))
+				{
+					REX::DEBUG(
+						"source=native component=loot_nearby event=activation_skipped reason=no_produce_item ref={:08X} base={:08X}",
+						FormIDForLog(ref),
+						FormIDForLog(baseObject));
+				}
 				return false;
 			}
 			if (!TryGetItemUnitWeightSafe(expectedItem, nullptr, unitWeight))
 			{
-				REX::DEBUG(
-					"source=native component=loot_nearby event=activation_skipped reason=unit_weight_unavailable ref={:08X} produce={:08X}",
-					ref ? ref->formID : 0,
-					expectedItem->formID);
+				if (log_settings::ShouldLog(static_cast<std::int32_t>(spdlog::level::debug)))
+				{
+					REX::DEBUG(
+						"source=native component=loot_nearby event=activation_skipped reason=unit_weight_unavailable ref={:08X} produce={:08X}",
+						FormIDForLog(ref),
+						FormIDForLog(expectedItem));
+				}
 				return false;
 			}
 			if (!capacity->CanAccept(unitWeight, 1, acceptedWeight))
 			{
-				REX::DEBUG(
-					"source=native component=loot_nearby event=activation_skipped reason=capacity_rejected ref={:08X} produce={:08X} unit_weight={:.3f}",
-					ref ? ref->formID : 0,
-					expectedItem->formID,
-					unitWeight);
+				if (log_settings::ShouldLog(static_cast<std::int32_t>(spdlog::level::debug)))
+				{
+					REX::DEBUG(
+						"source=native component=loot_nearby event=activation_skipped reason=capacity_rejected ref={:08X} produce={:08X} unit_weight={:.3f}",
+						FormIDForLog(ref),
+						FormIDForLog(expectedItem),
+						unitWeight);
+				}
 				return false;
 			}
 		}
@@ -372,10 +387,13 @@ namespace papyrus_lootman
 			// A refusal is a fact about the reference, not about the destination, so it
 			// counts as an attempt like an activation that produced nothing.
 			reportOutcome(ActivationOutcome::kActivatedNoYield);
-			REX::DEBUG(
-				"source=native component=loot_nearby event=activation_skipped reason=activation_failed ref={:08X} base={:08X}",
-				ref ? ref->formID : 0,
-				baseObject ? baseObject->formID : 0);
+			if (log_settings::ShouldLog(static_cast<std::int32_t>(spdlog::level::debug)))
+			{
+				REX::DEBUG(
+					"source=native component=loot_nearby event=activation_skipped reason=activation_failed ref={:08X} base={:08X}",
+					FormIDForLog(ref),
+					FormIDForLog(baseObject));
+			}
 			return false;
 		}
 
@@ -421,16 +439,15 @@ namespace papyrus_lootman
 			// unconditional as the engine's own pickup is.
 			PlayPickUpSound(std::monostate{}, player, ref);
 		}
-		if (capacity && expectedItem)
+		const auto movedCount = GetObservedMovedCount(beforeCount, afterCount, gotBefore, gotAfter, 1);
+		if (capacity && expectedItem && activationYielded)
 		{
-			if ((!gotBefore && !gotAfter) || (gotBefore && gotAfter && afterCount > beforeCount))
-			{
-				capacity->Accept(acceptedWeight);
-			}
+			// Even an inconclusive probe counted as a yield. Charge the admitted unit in that
+			// case, or the actual increase when the plant produced multiple units.
+			capacity->Accept(acceptedWeight * static_cast<float>(movedCount));
 		}
 		if (notifyMovedItems && activationYielded)
 		{
-			const auto movedCount = GetObservedMovedCount(beforeCount, afterCount, gotBefore, gotAfter, 1);
 			notificationInfo.totalCount = movedCount;
 			QueueLootItemNotification(
 				expectedItem,
@@ -440,11 +457,14 @@ namespace papyrus_lootman
 		}
 		if (!activationYielded)
 		{
-			REX::DEBUG(
-				"source=native component=loot_nearby event=activation_no_yield ref={:08X} base={:08X} produce={:08X}",
-				ref ? ref->formID : 0,
-				baseObject ? baseObject->formID : 0,
-				expectedItem ? expectedItem->formID : 0);
+			if (log_settings::ShouldLog(static_cast<std::int32_t>(spdlog::level::debug)))
+			{
+				REX::DEBUG(
+					"source=native component=loot_nearby event=activation_no_yield ref={:08X} base={:08X} produce={:08X}",
+					FormIDForLog(ref),
+					FormIDForLog(baseObject),
+					FormIDForLog(expectedItem));
+			}
 		}
 		return activationYielded;
 	}
@@ -457,13 +477,18 @@ namespace papyrus_lootman
 
 	bool HasActivationOrLinkSideEffectExtras(TESObjectREFR* ref)
 	{
-		auto* extraList = ref ? ref->extraList.get() : nullptr;
-		return extraList &&
-		       (extraList->HasType(EXTRA_DATA_TYPE::kActivateRef) ||
-		        extraList->HasType(EXTRA_DATA_TYPE::kActivateRefChildren) ||
-		        extraList->HasType(EXTRA_DATA_TYPE::kOpenCloseActivateRef) ||
-		        extraList->HasType(EXTRA_DATA_TYPE::kLinkedRef) ||
-		        extraList->HasType(EXTRA_DATA_TYPE::kLinkedRefChildren));
+		bool sideEffects = false;
+		const bool ok = TryReadEngineData([&] {
+			auto* list = ref ? ref->extraList.get() : nullptr;
+			sideEffects = list && ReadExtraData(*list, [](const BaseExtraList& data) {
+				return data.HasType(EXTRA_DATA_TYPE::kActivateRef) ||
+					data.HasType(EXTRA_DATA_TYPE::kActivateRefChildren) ||
+					data.HasType(EXTRA_DATA_TYPE::kOpenCloseActivateRef) ||
+					data.HasType(EXTRA_DATA_TYPE::kLinkedRef) ||
+					data.HasType(EXTRA_DATA_TYPE::kLinkedRefChildren);
+			});
+		});
+		return !ok || sideEffects;
 	}
 
 	bool HasNearbyActivationOrLinkSideEffectRef(TESObjectREFR* ref)
@@ -528,12 +553,15 @@ namespace papyrus_lootman
 			return false;
 		}
 
-		REX::DEBUG(
-			"source=native component=container_loot event=animation_skipped reason=nearby_activation_link_ref ref={:08X} nearby_ref={:08X} base={:08X} distance_sq={}",
-			ref->formID,
-			nearbyFormId,
-			nearbyBaseFormId,
-			nearbyDistanceSq);
+		if (log_settings::ShouldLog(static_cast<std::int32_t>(spdlog::level::debug)))
+		{
+			REX::DEBUG(
+				"source=native component=container_loot event=animation_skipped reason=nearby_activation_link_ref ref={:08X} nearby_ref={:08X} base={:08X} distance_sq={}",
+				FormIDForLog(ref),
+				nearbyFormId,
+				nearbyBaseFormId,
+				nearbyDistanceSq);
+		}
 		return true;
 	}
 
@@ -545,9 +573,12 @@ namespace papyrus_lootman
 		}
 		if (HasActivationOrLinkSideEffectExtras(ref))
 		{
-			REX::DEBUG(
-				"source=native component=container_loot event=animation_skipped reason=activation_link_extras ref={:08X}",
-				ref->formID);
+			if (log_settings::ShouldLog(static_cast<std::int32_t>(spdlog::level::debug)))
+			{
+				REX::DEBUG(
+					"source=native component=container_loot event=animation_skipped reason=activation_link_extras ref={:08X}",
+					FormIDForLog(ref));
+			}
 			return false;
 		}
 		return !HasNearbyActivationOrLinkSideEffectRef(ref);

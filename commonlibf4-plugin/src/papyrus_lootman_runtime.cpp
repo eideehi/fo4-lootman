@@ -1,4 +1,5 @@
 #include "papyrus_lootman_internal.h"
+#include "papyrus_lootman_extra_data.h"
 
 #include <chrono>
 #include <excpt.h>
@@ -53,7 +54,11 @@ namespace papyrus_lootman
 	void InvokeFindNearestValidWorkshopCall(void* opaque)
 	{
 		auto* context = static_cast<FindNearestWorkshopCallContext*>(opaque);
-		context->workshop = Workshop::FindNearestValidWorkshop(*context->ref);
+		auto* workshop = Workshop::FindNearestValidWorkshop(*context->ref);
+		if (workshop && workshop->extraList && HasExtra(*workshop->extraList, EXTRA_DATA_TYPE::kWorkshop))
+		{
+			context->workshop = workshop;
+		}
 	}
 
 	TESObjectREFR* TryFindNearestValidWorkshop(TESObjectREFR* ref)
@@ -66,18 +71,10 @@ namespace papyrus_lootman
 		FindNearestWorkshopCallContext context{ ref };
 		if (!ExecuteSehCallSafe(&InvokeFindNearestValidWorkshopCall, &context))
 		{
-			REX::WARN("source=native component=runtime event=nearest_workshop_lookup_failed ref={:08X}", ref->formID);
+			REX::WARN("source=native component=runtime event=nearest_workshop_lookup_failed");
 			return nullptr;
 		}
 
-		auto* workshop = context.workshop;
-		if (!workshop ||
-			!workshop->extraList ||
-			!workshop->extraList->HasType(EXTRA_DATA_TYPE::kWorkshop))
-		{
-			return nullptr;
-		}
-
-		return workshop;
+		return context.workshop;
 	}
 }

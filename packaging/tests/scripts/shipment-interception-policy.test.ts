@@ -179,8 +179,7 @@ describe("shipment interception policy", () => {
 		// engine lookups.
 		const snapshot = impl.indexOf(code(`
 			std::vector<TESFormID> excludedFormIds;
-			if (excludedForms)
-			{
+			if (excludedForms && !TryReadEngineData([&] {
 				excludedFormIds.reserve(excludedForms->arrayOfForms.size());
 				for (const auto* listedForm : excludedForms->arrayOfForms)
 				{
@@ -196,6 +195,9 @@ describe("shipment interception policy", () => {
 						scriptAddedFormIds->begin(),
 						scriptAddedFormIds->end());
 				}
+			}))
+			{
+				return 0;
 			}
 		`));
 		expect(snapshot, "missing FormList snapshot").toBeGreaterThanOrEqual(0);
@@ -205,10 +207,17 @@ describe("shipment interception policy", () => {
 		const sourceIsPlayer = impl.indexOf(code("if (sourceIsPlayer)"), lock);
 		expect(sourceIsPlayer, "missing player-source branch").toBeGreaterThan(lock);
 		const filter = impl.indexOf(code(`
-			if (!IsPlayable(form) ||
+			if (!form || !IsPlayable(form) ||
 				!IsFormTypeMatchesItemType(form->GetFormType(), itemType) ||
 				IsExcludedByMiscSubtype(form, subType, looseModKeyword) ||
-				std::ranges::find(excludedFormIds, form->formID) != excludedFormIds.end())
+				std::ranges::find(excludedFormIds, form->formID) != excludedFormIds.end() ||
+				(sourceIsPlayer && form->formID == 0x0F))
+			{
+				return;
+			}
+			formIsFavorite = sourceIsPlayer && IsFavorite(form);
+			eligible = true;
+			}) || !eligible)
 			{
 				continue;
 			}

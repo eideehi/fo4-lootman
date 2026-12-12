@@ -90,23 +90,6 @@ namespace papyrus_lootman
 		return result;
 	}
 
-	InventoryItemInfo BuildFallbackStackInfo(const BGSInventoryItem::Stack& stack)
-	{
-		InventoryItemInfo result{};
-		result.totalCount = static_cast<std::int32_t>(stack.count);
-		if (stack.flags.any(BGSInventoryItem::Stack::Flag::kTemporary))
-		{
-			result.dropped = true;
-		}
-		if (stack.flags.any(BGSInventoryItem::Stack::Flag::kSlotIndex1,
-		                    BGSInventoryItem::Stack::Flag::kSlotIndex2,
-		                    BGSInventoryItem::Stack::Flag::kSlotIndex3))
-		{
-			result.equipped = true;
-		}
-		return result;
-	}
-
 	bool TryGetInventoryItemInfoSafe(
 		const BGSInventoryItem& item,
 		std::vector<BGSMod::Attachment::Mod*>& buffer,
@@ -355,6 +338,12 @@ namespace papyrus_lootman
 		}
 
 		return actor->GetActorValue(*actorValues->carryWeight);
+	}
+
+	bool LootCapacityContext::CanAcceptAny() const
+	{
+		// A full destination can still receive weightless stacks.
+		return !enabled || (valid && projectedWeight <= limit);
 	}
 
 	bool LootCapacityContext::CanAccept(float unitWeight, std::int32_t count, float& outWeight) const

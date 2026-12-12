@@ -99,5 +99,6 @@ namespace properties
 	void Initialize();
 	// `key` matches the Papyrus property name that changed.
 	// `nullptr` or empty refreshes the whole native cache after startup or load.
-	void Update(const char* key);
+	void Update(const char* key, std::uint32_t epoch);
+	void ResetForLoad(std::uint32_t epoch);
 }

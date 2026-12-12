@@ -151,8 +151,15 @@ describe("workshop runtime state policy", () => {
 		expect(propertiesSource).toContain("updates[is_uninstalled] = GetBoolProperty(propertyName)");
 
 		const initialize = extractCppFunction(propertiesSource, "void Initialize()");
-		expect(initialize).toContain("papyrusProperties.clear()");
-		expect(initialize).toContain("lootManWorkshopRef = nullptr");
+		expect(initialize).toContain("ResetForLoad(terminal_labels::CurrentLoadEpoch())");
+		const reset = extractCppFunction(propertiesSource, "void ResetForLoad(");
+		expect(reset).toContain("papyrusProperties.clear()");
+		expect(reset).toContain("lootManWorkshopID = 0");
+		expect(reset).toContain("propertyEpoch = epoch");
+		const update = extractCppFunction(propertiesSource, "void Update(");
+		expectBefore(update, "guard(lock)", "if (epoch != propertyEpoch)");
+		expectBefore(update, "if (epoch != propertyEpoch)", "lootManWorkshopID = updatedLootManWorkshopID");
+		expectBefore(update, "if (epoch != propertyEpoch)", "valuesResolved.store(");
 	});
 
 	it("publishes initialized and uninstalled lifecycle state before native hooks need it", () => {
@@ -273,24 +280,37 @@ describe("workshop runtime state policy", () => {
 
 		const populateContainers = extractCppFunction(hooksSource, "void HookedPopulateLinkedWorkshopContainers(");
 		expect(populateContainers).toContain("if (!originalPopulateLinkedWorkshopContainers)");
-		expectBefore(populateContainers, "originalPopulateLinkedWorkshopContainers", "if (!CanUseWorkshopMaterialAugmentation())");
-		expectAllAfter(populateContainers, "if (!CanUseWorkshopMaterialAugmentation())", [
+		expectBefore(populateContainers, "originalPopulateLinkedWorkshopContainers", "if (!IsSharedWorkshopContainerAugmentationInstalled() || !CanUseWorkshopMaterialAugmentation())");
+		expectAllAfter(populateContainers, "if (!IsSharedWorkshopContainerAugmentationInstalled() || !CanUseWorkshopMaterialAugmentation())", [
 			"LogSharedWorkshopContainerHookProbe",
 			"AddRememberedLootManWorkshopSharedContainer",
 		]);
 
 		const componentCount = extractCppFunction(hooksSource, "bool HookedComponentCountHelper(");
-		expectBefore(componentCount, "originalComponentCountHelper", "if (CanUseWorkshopMaterialAugmentation())");
-		expectBefore(componentCount, "if (CanUseWorkshopMaterialAugmentation())", "ApplyRememberedWorkshopMaterialCount");
+		expectBefore(componentCount, "originalComponentCountHelper(", "ApplyRememberedWorkshopMaterialCount(");
+		const material = code(extractCppFunction(hooksSource, "WorkshopMaterialCountAdjustment ApplyRememberedWorkshopMaterialCount("));
+		expect(material).toContain(
+			"if (sourceId != 0xB2 || !originalResult || !originalComponentCountHelper || !owner || !outCount || !form || " +
+			"LinkedCountCoversRememberedLootManWorkshop(includeLinked) || !CanUseWorkshopMaterialAugmentation() ||",
+		);
+		expectBefore(material, "!CanUseWorkshopMaterialAugmentation()", "*outCount");
+		expectBefore(material, "!CanUseWorkshopMaterialAugmentation()", "ResolveActiveRememberedWorkshopForOwner(owner)");
 
 		const directCount = extractCppFunction(hooksSource, "std::int32_t HookedDirectComponentCount(");
-		expectBefore(directCount, "originalDirectComponentCount", "if (!CanUseWorkshopMaterialAugmentation())");
-		expectBefore(directCount, "if (!CanUseWorkshopMaterialAugmentation())", "ApplyRememberedWorkshopDirectComponentCount");
+		expectBefore(directCount, "originalDirectComponentCount(", "ApplyRememberedWorkshopDirectComponentCount(");
+		const direct = code(extractCppFunction(hooksSource, "WorkshopMaterialCountAdjustment ApplyRememberedWorkshopDirectComponentCount("));
+		expect(direct).toContain(
+			"if (LinkedCountCoversRememberedLootManWorkshop(includeLinked)) { return adjustment; } if (!CanUseWorkshopMaterialAugmentation() ||",
+		);
+		expectBefore(direct, "!CanUseWorkshopMaterialAugmentation()", "ResolveActiveRememberedWorkshopForOwner(owner)");
+		for (const hook of [componentCount, directCount]) {
+			expect(hook).not.toContain("CanUseWorkshopMaterialAugmentation()");
+		}
 
 		const buildResourceCheck = extractCppFunction(hooksSource, "bool HookedWorkshopBuildResourceCheck(");
 		expect(buildResourceCheck).toContain("if (!originalWorkshopBuildResourceCheck)");
-		expectBefore(buildResourceCheck, "originalWorkshopBuildResourceCheck", "if (!CanUseWorkshopMaterialAugmentation())");
-		expectAllAfter(buildResourceCheck, "if (!CanUseWorkshopMaterialAugmentation())", [
+		expectBefore(buildResourceCheck, "originalWorkshopBuildResourceCheck(", "!CanUseWorkshopMaterialAugmentation()");
+		expectAllAfter(buildResourceCheck, "!CanUseWorkshopMaterialAugmentation()", [
 			"CaptureWorkshopRecipePointerProbe(recipe)",
 			"EvaluateWorkshopResourceStatus(recipeProbe, owner)",
 			"UpdatePendingWorkshopBuildConsumption",
@@ -298,11 +318,11 @@ describe("workshop runtime state policy", () => {
 
 		const consumeComponent = extractCppFunction(hooksSource, "void HookedWorkshopConsumeComponent(");
 		expect(consumeComponent).toContain("if (!originalWorkshopConsumeComponent)");
-		expectBefore(consumeComponent, "if (!CanUseWorkshopMaterialAugmentation())", "ResolveActiveRememberedWorkshop()");
-		expectBefore(consumeComponent, "if (!CanUseWorkshopMaterialAugmentation())", "BuildRememberedWorkshopMaterialConsumptionPlan");
+		expectBefore(consumeComponent, "!CanUseWorkshopMaterialAugmentation()", "ResolveActiveRememberedWorkshop()");
+		expectBefore(consumeComponent, "!CanUseWorkshopMaterialAugmentation()", "BuildRememberedWorkshopMaterialConsumptionPlan");
 
 		const removeComponents = extractCppFunction(hooksSource, "void HookedRemoveComponents(");
-		expectBefore(removeComponents, "if (!CanUseWorkshopMaterialAugmentation())", "BuildRememberedWorkshopMaterialConsumptionPlan");
+		expectBefore(removeComponents, "!CanUseWorkshopMaterialAugmentation()", "BuildRememberedWorkshopMaterialConsumptionPlan");
 	});
 
 	it("defers recipe capture and resource evaluation until original menu results can be changed", () => {
@@ -322,37 +342,39 @@ describe("workshop runtime state policy", () => {
 			resourceStatus.indexOf("EvaluateWorkshopResourceStatus(selectedRecipe)"),
 		);
 
-		const availability = extractCppFunction(hooksSource, "bool HookedWorkshopMenuAvailability(");
-		expect(availability).toContain("originalWorkshopMenuAvailability");
-		expect(availability).toContain("if (!CanUseWorkshopMaterialAugmentation())");
-		expect(availability).toContain("if (!result || !outValue || originalOut != 0)");
-		expect(availability).toContain("CaptureWorkshopMenuRecipeProbe(row, menuResult)");
-		expect(availability).toContain("EvaluateWorkshopResourceStatus(selectedRecipe)");
-		expect(availability.indexOf("originalWorkshopMenuAvailability")).toBeLessThan(
-			availability.indexOf("CaptureWorkshopMenuRecipeProbe(row, menuResult)"),
+		expectBefore(resourceStatus, "LinkedCountCoversRememberedLootManWorkshop(true)", "CanUseWorkshopMaterialAugmentation()");
+
+		const availability = code(extractCppFunction(hooksSource, "bool HookedWorkshopMenuAvailability("));
+		const original = "originalWorkshopMenuAvailability(outValue, row, menuResult)";
+		expect(availability.split(original)).toHaveLength(2);
+		expect(availability.slice(0, availability.indexOf(original))).not.toContain("*outValue");
+		expect(availability).not.toContain("beforeOut");
+		expect(availability).toContain(
+			"if (!result || !outValue || LinkedCountCoversRememberedLootManWorkshop(true)) { return result; } const auto originalOut = *outValue; " +
+			"if (originalOut != 0 || !CanUseWorkshopMaterialAugmentation()) { return result; }",
 		);
-		expect(availability.indexOf("if (!CanUseWorkshopMaterialAugmentation())")).toBeLessThan(
-			availability.indexOf("CaptureWorkshopMenuRecipeProbe(row, menuResult)"),
-		);
-		expect(availability.indexOf("originalOut != 0")).toBeLessThan(
-			availability.indexOf("EvaluateWorkshopResourceStatus(selectedRecipe)"),
-		);
+		expectAllAfter(availability, "!CanUseWorkshopMaterialAugmentation()", [
+			"CaptureWorkshopMenuRecipeProbe(row, menuResult)",
+			"EvaluateWorkshopResourceStatus(selectedRecipe)",
+			"if (IsWorkshopMaterialProbeActive()) { LogWorkshopMenuAvailability(",
+		]);
 	});
 
 	it("preserves active linked-workshop augmentation paths after the cheap gates pass", () => {
 		const populateContainers = extractCppFunction(hooksSource, "void HookedPopulateLinkedWorkshopContainers(");
-		expectAllAfter(populateContainers, "if (!CanUseWorkshopMaterialAugmentation())", [
+		expectAllAfter(populateContainers, "if (!IsSharedWorkshopContainerAugmentationInstalled() || !CanUseWorkshopMaterialAugmentation())", [
 			"AddRememberedLootManWorkshopSharedContainer(containers, currentLocation)",
 		]);
 
-		const componentCount = extractCppFunction(hooksSource, "bool HookedComponentCountHelper(");
-		expectAllAfter(componentCount, "if (CanUseWorkshopMaterialAugmentation())", [
-			"ApplyRememberedWorkshopMaterialCount",
+		const componentCount = extractCppFunction(hooksSource, "WorkshopMaterialCountAdjustment ApplyRememberedWorkshopMaterialCount(");
+		expectAllAfter(componentCount, "!CanUseWorkshopMaterialAugmentation()", [
+			"originalComponentCountHelper(",
+			"*outCount = adjustment.totalCount",
 		]);
 
-		const directCount = extractCppFunction(hooksSource, "std::int32_t HookedDirectComponentCount(");
-		expectAllAfter(directCount, "if (!CanUseWorkshopMaterialAugmentation())", [
-			"ApplyRememberedWorkshopDirectComponentCount",
+		const directCount = extractCppFunction(hooksSource, "WorkshopMaterialCountAdjustment ApplyRememberedWorkshopDirectComponentCount(");
+		expectAllAfter(directCount, "!CanUseWorkshopMaterialAugmentation()", [
+			"adjustment = ComposeRememberedWorkshopComponentCount(",
 		]);
 
 		const resourceStatus = extractCppFunction(hooksSource, "std::uint32_t HookedWorkshopResourceStatus(");
@@ -362,7 +384,7 @@ describe("workshop runtime state policy", () => {
 		]);
 
 		const availability = extractCppFunction(hooksSource, "bool HookedWorkshopMenuAvailability(");
-		expectAllAfter(availability, "if (!result || !outValue || originalOut != 0)", [
+		expectAllAfter(availability, "if (originalOut != 0 || !CanUseWorkshopMaterialAugmentation())", [
 			"*outValue = 1",
 			"evaluation.applied = true",
 		]);
@@ -374,14 +396,14 @@ describe("workshop runtime state policy", () => {
 		]);
 
 		const consumeComponent = extractCppFunction(hooksSource, "void HookedWorkshopConsumeComponent(");
-		expectAllAfter(consumeComponent, "if (!CanUseWorkshopMaterialAugmentation())", [
+		expectAllAfter(consumeComponent, "!CanUseWorkshopMaterialAugmentation()", [
 			"BuildRememberedWorkshopMaterialConsumptionPlan",
 			"originalRemoveComponents",
 			"NotePendingWorkshopBuildConsumptionCall",
 		]);
 
 		const removeComponents = extractCppFunction(hooksSource, "void HookedRemoveComponents(");
-		expectAllAfter(removeComponents, "if (!CanUseWorkshopMaterialAugmentation())", [
+		expectAllAfter(removeComponents, "!CanUseWorkshopMaterialAugmentation()", [
 			"BuildRememberedWorkshopMaterialConsumptionPlan",
 			"originalRemoveComponents",
 			"plan.consumeFromLootMan > 0",
@@ -454,14 +476,19 @@ describe("workshop runtime state policy", () => {
 		const currentObjectCount = extractCppFunction(hooksSource, "std::uint32_t HookedCurrentWorkshopObjectCount(");
 		expectBefore(currentObjectCount, "if (IsWorkshopMaterialProbeActive())", "LogCurrentWorkshopObjectCountProbe");
 
-		// Hooks that consult the gate on two paths read it once at entry, so a single
-		// call never mixes an active and an inactive probe.
+		// Read the gate once. Direct counts now share a single trace path for
+		// the unchanged vanilla count and a supplemental adjustment.
 		for (const signature of ["std::int32_t HookedDirectComponentCount(", "bool HookedWorkshopBuildResourceCheck("]) {
 			const body = extractCppFunction(hooksSource, signature);
 			expect(code(body).startsWith("const bool probeActive = IsWorkshopMaterialProbeActive();"), signature).toBe(true);
 			expect(body.split("IsWorkshopMaterialProbeActive()"), signature).toHaveLength(2);
-			expect(body.split("if (probeActive)"), signature).toHaveLength(3);
 		}
+		const direct = code(extractCppFunction(hooksSource, "std::int32_t HookedDirectComponentCount("));
+		expect(direct).toContain("if (probeActive) { LogDirectComponentCountProbe(");
+		expect(direct.split("LogDirectComponentCountProbe(")).toHaveLength(2);
+		expect(direct).toContain("return adjustment.applied ? adjustment.totalCount : baseCount;");
+		const build = extractCppFunction(hooksSource, "bool HookedWorkshopBuildResourceCheck(");
+		expect(build.split("if (probeActive)")).toHaveLength(3);
 
 		// The startup request is captured inside the once-only install path, before any
 		// hook is patched, and that captured value alone decides whether the six
@@ -504,6 +531,52 @@ describe("workshop runtime state policy", () => {
 		expectBefore(install, "diagnostics=not_requested", "diagnostics=skipped");
 	});
 
+	it("keeps covered consumption on the original path unless a probe or pending action needs the workshop", () => {
+		const consume = code(extractCppFunction(hooksSource, "void HookedWorkshopConsumeComponent("));
+		expect(consume).toContain(
+			"if ((!probeActive && !pendingWorkshopBuildConsumption.active && LinkedCountCoversRememberedLootManWorkshop(true)) || " +
+			"!CanUseWorkshopMaterialAugmentation()) { originalWorkshopConsumeComponent(form, count); pendingWorkshopBuildConsumption = {}; return; }",
+		);
+		expect(consume.split("originalWorkshopConsumeComponent(form, count);")).toHaveLength(3);
+		expectBefore(consume, "ResolveActiveRememberedWorkshop()", "HasPendingWorkshopBuildConsumption(");
+		expectBefore(consume, "HasPendingWorkshopBuildConsumption(", "BuildRememberedWorkshopMaterialConsumptionPlan(");
+		expectBefore(consume, "BuildRememberedWorkshopMaterialConsumptionPlan(", "originalRemoveComponents(");
+		expectBefore(consume, "originalRemoveComponents(", "NotePendingWorkshopBuildConsumptionCall(");
+
+		const remove = code(extractCppFunction(hooksSource, "void HookedRemoveComponents("));
+		expect(remove).toContain(
+			"if ((!probeActive && LinkedCountCoversRememberedLootManWorkshop(includeLinked)) || !CanUseWorkshopMaterialAugmentation()) " +
+			"{ if (originalRemoveComponents) { originalRemoveComponents( owner, form, count, includeLinked, extraData, allowFallback, uiMessageId, uiMessageContext); } return; }",
+		);
+		for (const body of [consume, remove]) {
+			expect(body.split("const bool probeActive = IsWorkshopMaterialProbeActive();")).toHaveLength(2);
+			expect(body).toContain("if (probeActive) { LogWorkshopMaterialConsumption(");
+		}
+	});
+
+	it("charges confirmed build deficits even with tracing off and skips only the trace work", () => {
+		const build = code(extractCppFunction(hooksSource, "bool HookedWorkshopBuildResourceCheck("));
+		expect(build).toContain(
+			"const bool covered = LinkedCountCoversRememberedLootManWorkshop(true); " +
+			"if ((!probeActive && (originalResult || (covered && !pendingWorkshopBuildConsumption.active))) || " +
+			"!CanUseWorkshopMaterialAugmentation()) { pendingWorkshopBuildConsumption = {}; return originalResult; }",
+		);
+		expect(build).toContain(
+			"if (ShouldConsumeWorkshopBuildDeficitsImmediately(sourceId) && evaluation.applied) " +
+			"{ ConsumeWorkshopBuildDeficits(sourceName, recipeProbe, evaluation, probeActive); pendingWorkshopBuildConsumption = {}; }",
+		);
+		const deficits = code(extractCppFunction(hooksSource, "void ConsumeWorkshopBuildDeficits("));
+		const total = "if (probeActive)";
+		expect(deficits).toContain(total);
+		const tally = extractOwnedBlock(deficits, deficits.indexOf(total) + total.length, total);
+		expect(tally).toContain("totalConsumeFromLootMan = ");
+		expect(tally).not.toContain("originalRemoveComponents(");
+		expect(deficits.split("originalRemoveComponents(")).toHaveLength(2);
+		expectBefore(deficits, "if (canRemove) { originalRemoveComponents(", "if (!probeActive) { return; }");
+		expectBefore(deficits, "if (!probeActive) { return; }", "REX::TRACE(");
+		expect(deficits).toContain("kind=build_deficit_consume");
+	});
+
 	it("documents the static ESP workshop menu removal limit", () => {
 		expect(userGuide).toContain("static ESP workshop menu records");
 		expect(userGuide).toContain("MCM uninstall clears LootMan runtime state");
@@ -515,12 +588,10 @@ describe("workshop runtime state policy", () => {
 			hooksSource,
 			"WorkshopResourceStatusEvaluation EvaluateWorkshopResourceStatus(",
 		);
-		expectAllAfter(evaluateStatus, "if (!CanUseWorkshopMaterialAugmentation())", [
-			"LinkedCountCoversRememberedLootManWorkshop(true)",
-		]);
+		expectBefore(evaluateStatus, "LinkedCountCoversRememberedLootManWorkshop(true)", "if (!CanUseWorkshopMaterialAugmentation())");
 		expectBefore(
 			evaluateStatus,
-			"LinkedCountCoversRememberedLootManWorkshop(true)",
+			"if (!CanUseWorkshopMaterialAugmentation())",
 			"ExecuteSehCallSafe(&EvaluateWorkshopResourceStatusCall, &context)",
 		);
 
@@ -533,6 +604,7 @@ describe("workshop runtime state policy", () => {
 		expectAllAfter(consumptionPlan, "requestedCount == 0", [
 			"LinkedCountCoversRememberedLootManWorkshop(includeLinked)",
 		]);
+		expectBefore(consumptionPlan, "LinkedCountCoversRememberedLootManWorkshop(includeLinked)", "IsReadableFormType(");
 		expectBefore(
 			consumptionPlan,
 			"LinkedCountCoversRememberedLootManWorkshop(includeLinked)",
@@ -572,9 +644,7 @@ describe("workshop runtime state policy", () => {
 		);
 
 		const availability = extractCppFunction(hooksSource, "bool HookedWorkshopMenuAvailability(");
-		expectAllAfter(availability, "if (!result || !outValue || originalOut != 0)", [
-			"LinkedCountCoversRememberedLootManWorkshop(true)",
-		]);
+		expectBefore(availability, "if (!result || !outValue || LinkedCountCoversRememberedLootManWorkshop(true))", "CanUseWorkshopMaterialAugmentation()");
 		expectBefore(
 			availability,
 			"LinkedCountCoversRememberedLootManWorkshop(true)",
@@ -592,9 +662,7 @@ describe("workshop runtime state policy", () => {
 		);
 
 		const buildResourceCheck = extractCppFunction(hooksSource, "bool HookedWorkshopBuildResourceCheck(");
-		expectAllAfter(buildResourceCheck, "if (originalResult)", [
-			"LinkedCountCoversRememberedLootManWorkshop(true)",
-		]);
+		expectBefore(buildResourceCheck, "LinkedCountCoversRememberedLootManWorkshop(true)", "if (originalResult)");
 
 		// The originalResult==true branch keeps its own diagnostics-only probe capture,
 		// so the deferred-capture order is pinned on the adjustment path that follows it.
@@ -605,7 +673,7 @@ describe("workshop runtime state policy", () => {
 		const adjustmentPath = buildResourceCheck.slice(adjustmentStart);
 		expectBefore(
 			adjustmentPath,
-			"LinkedCountCoversRememberedLootManWorkshop(true)",
+			"if (!covered)",
 			"CaptureWorkshopRecipePointerProbe(recipe)",
 		);
 		expectBefore(

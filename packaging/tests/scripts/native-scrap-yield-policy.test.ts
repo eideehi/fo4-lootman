@@ -59,8 +59,9 @@ describe("native scrap yield policy", () => {
 				else
 				{
 					REX::WARN(
-						"source=native component=scrap event=mod_components_skipped reason=mod_extract_exception item={:08X}",
-						form->formID);
+						"source=native component=scrap event=stack_skipped reason=mod_extract_exception item={:08X}",
+						FormIDForLog(form));
+					continue;
 				}
 
 				if (componentData.empty())
@@ -88,7 +89,9 @@ describe("native scrap yield policy", () => {
 		expect(code(components)).toBe(
 			code(`
 				componentData.clear();
-				for (auto& [componentForm, componentValue] : *miscObject->componentData)
+				if (!TryReadEngineData([&] {
+					if (!miscObject->componentData) return;
+					for (auto& [componentForm, componentValue] : *miscObject->componentData)
 				{
 					auto* component = componentForm ? componentForm->As<BGSComponent>() : nullptr;
 					if (!component || componentValue.i <= 0)
@@ -100,6 +103,10 @@ describe("native scrap yield policy", () => {
 						componentData,
 						component,
 						static_cast<std::uint64_t>(componentValue.i));
+					}
+				}))
+				{
+					continue;
 				}
 
 				if (!componentData.empty())
@@ -125,12 +132,29 @@ describe("native scrap yield policy", () => {
 			code(`
 				for (const auto& [component, rawCount] : entry.componentData)
 				{
-					const auto adjustedCount = GetAdjustedScrapComponentCount(
-						component,
-						rawCount,
-						entry.isMisc,
-						entry.componentData.size());
-					auto* scrapItem = component ? component->scrapItem : nullptr;
+					std::uint32_t adjustedCount = 0;
+					TESObjectMISC* scrapItem = nullptr;
+					if (!TryReadEngineData([&] {
+						adjustedCount = GetAdjustedScrapComponentCount(
+							component,
+							rawCount,
+							entry.isMisc,
+							entry.componentData.size());
+						scrapItem = component ? component->scrapItem : nullptr;
+					}))
+					{
+						awards.clear();
+						break;
+					}
+					if (scrapItem && adjustedCount > 0)
+					{
+						ENUM_FORM_ID type{};
+						if (!TryGetFormTypeSafe(scrapItem, type) || type != ENUM_FORM_ID::kMISC)
+						{
+							awards.clear();
+							break;
+						}
+					}
 					AddAwardedComponent(
 						awards,
 						scrapItem,

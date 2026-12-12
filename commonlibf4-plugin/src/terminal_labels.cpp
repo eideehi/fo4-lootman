@@ -838,6 +838,7 @@ namespace terminal_labels
 		// below may leave this function.
 		try
 		{
+			std::lock_guard<std::mutex> lock(stateMutex);
 			if (epoch != loadEpoch.load(std::memory_order_acquire))
 			{
 				// The update this readiness stands for began before a save load, so the

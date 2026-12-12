@@ -143,21 +143,83 @@ describe("native transfer safety policy", () => {
 		expect(body).toContain("got_after={}");
 	});
 
-	it("charges locked-container early exits to the object and category budgets", () => {
+	it("keeps UI and VATS reads off tasklets and rechecks safety before collection", () => {
+		const bindings = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman.cpp"));
+		expect(bindings).toContain('"IsLootingSafe"sv, &IsLootingSafe, false, false);');
+		const nearby = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_nearby_looting.cpp");
+		const body = code(nearby.slice(nearby.indexOf("std::vector<std::int32_t> LootNearbyEnabledReferences(")));
+		const check = body.indexOf("if (!IsLootingSafe({})) { return result; }");
+		expect(check).toBeGreaterThanOrEqual(0);
+		expect(body.indexOf("CollectFromCells(")).toBeGreaterThan(check);
+	});
+
+	it("isolates form ID and keyword faults before inserting each item type in the once-only cache", () => {
+		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_item_classification.cpp");
+		const probe = code(source.slice(source.indexOf("void ClassifyItemTypeCall("), source.indexOf("void BuildItemTypeCache(")));
+		expect(probe).toContain("probe.formID = probe.form->formID; probe.itemType = classify(probe.form, probe.type);");
+		const build = code(source.slice(source.indexOf("void BuildItemTypeCache("), source.indexOf("void EnsureItemTypeCache(")));
+		expect(build).toContain(
+			"for (auto* form : forms) { ItemTypeProbe probe{ form, type }; if (form && ExecuteSehCallSafe(&ClassifyItemTypeCall, &probe)) { itemTypeCache.insert_or_assign(probe.formID, probe.itemType); } }",
+		);
+		expect(build).not.toContain("form->");
+		expect(build.match(/cacheForms\(\w+Forms, ENUM_FORM_ID::k\w+\);/g)).toHaveLength(4);
+	});
+
+	it("suppresses a failed notification match and avoids preparing names without filters", () => {
+		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_notifications.cpp");
+		const item = code(source.slice(source.indexOf("bool ShouldNotifyLootItem("), source.indexOf("void QueueLootItemNotification(")));
+		expect(item).toContain("if (!TryGetFormTypeSafe(form, formType)) { return false; }");
+		expect(item).toContain("return TryMatchesAnyCachedSafe(form, injection_data::notify_item, matchCache, matched) && matched;");
+		expect(item).not.toMatch(/\bMatchesAnyCached\(/);
+		const destination = code(source.slice(source.indexOf("bool ShouldNotifyLootDestination(")));
+		expect(destination).toContain("|| !injection_data::HasNotifyFilters()) { return false; } if (dest->IsPlayerRef())");
+	});
+
+	it("copies cell references under lock, moving only from the reusable snapshot after release", () => {
+		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_nearby_looting.cpp");
+		const collect = code(source.slice(source.indexOf("void CollectFromCells("), source.indexOf("auto parentCell =")));
+		expect(collect).toContain("std::vector<NiPointer<TESObjectREFR>> snapshot; auto collect =");
+		expect(collect).toContain(
+			"{ BSAutoLock guard(cell->spinLock); snapshot.reserve(cell->references.size()); for (const auto& objPtr : cell->references) { snapshot.push_back(objPtr); } } for (auto& objPtr : snapshot)",
+		);
+		expect(collect).toContain("buffer.push_back({ std::move(objPtr), distSq }); } } snapshot.clear();");
+	});
+
+	it("skips capacity work on an empty pass and guards debug formatting independently of hold accounting", () => {
+		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_nearby_looting.cpp");
+		const body = code(source.slice(source.indexOf("std::vector<std::int32_t> LootNearbyEnabledReferences(")));
+		const empty = body.indexOf("if (buffer.empty()) { if (debugLogging) { logSummary(0.0); } return result; }");
+		expect(body.indexOf("CollectFromCells(")).toBeGreaterThanOrEqual(0);
+		expect(empty).toBeGreaterThan(body.indexOf("CollectFromCells("));
+		expect(body.indexOf("BuildLootCapacityContext(")).toBeGreaterThan(empty);
+		expect(body).toContain("const bool debugLogging = log_settings::ShouldLog(static_cast<std::int32_t>(spdlog::level::debug));");
+		expect(body).toContain("if (RecordActivationAttempt(ref, activationPolicy)) { if (debugLogging) { REX::DEBUG(");
+		expect(body).toContain("if (debugLogging) { logSummary(ElapsedMilliseconds(budget.startedAt)); }");
+	});
+
+	it("excludes unordered distances from the diagnostic sort", () => {
+		const source = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_diagnostics.cpp"));
+		expect(source).toContain("if (!(distanceSquared > 0.0F && distanceSquared <= context->maxDistanceSquared)) { return; }");
+		expect(source.indexOf("context->include = true;")).toBeGreaterThan(source.indexOf("distanceSquared <= context->maxDistanceSquared"));
+	});
+
+	it("checks capacity before spending pins and charges both locked-container exits to the budgets", () => {
 		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_nearby_looting.cpp");
 		const start = source.indexOf("std::vector<std::int32_t> LootNearbyEnabledReferences(");
 		expect(start).toBeGreaterThanOrEqual(0);
-		const body = source.slice(start);
-		const invalidCapacity = body.slice(
-			body.indexOf("if (capacity.enabled && !capacity.valid)"),
-			body.indexOf("if (!TryUnlockContainerForLooting("),
+		const legacy = code(source.slice(source.indexOf("std::int32_t LootNearbyReferences("), start));
+		expect(legacy).toContain(
+			"if (IsReferenceLockedForLooting(ref)) { if (!capacity.CanAcceptAny()) { continue; } if (!TryUnlockContainerForLooting(",
+		);
+		const body = code(source.slice(start));
+		expect(body).toContain(
+			"if (IsReferenceLockedForLooting(ref)) { if (!capacity.CanAcceptAny()) { markProcessed(); continue; } if (!TryUnlockContainerForLooting(",
 		);
 		const unlockFailure = body.slice(
 			body.indexOf("if (!TryUnlockContainerForLooting("),
 			body.indexOf("movedStacks = TransferLootableInventoryItemsImpl("),
 		);
-		expect(invalidCapacity).toContain("markProcessed();");
-		expect(unlockFailure).toContain("markProcessed();");
+		expect(unlockFailure).toContain(")) { markProcessed(); continue; }");
 	});
 
 	it("skips a locked container nobody can pay to unlock before the gates without charging the budgets", () => {
@@ -201,14 +263,21 @@ describe("native transfer safety policy", () => {
 				"if (consumeCount < 0) { return false; }",
 				"if (consumeCount == 0) { return true; }",
 				"auto* bobbyPin = bobbyPinForm ? bobbyPinForm->As<TESBoundObject>() : nullptr;",
-				"if (!bobbyPin) { return false; }",
-				"std::int32_t playerBobbyPinCount = 0;",
-				"if (playerRef && TryGetReferenceItemCountSafe(playerRef, bobbyPin, playerBobbyPinCount) && playerBobbyPinCount >= consumeCount) { return true; }",
-				"std::int32_t workshopBobbyPinCount = 0;",
-				"return workshopRef && TryGetReferenceItemCountSafe(workshopRef, bobbyPin, workshopBobbyPinCount) && workshopBobbyPinCount >= consumeCount;",
+				"return FindBobbyPinSource(playerRef, workshopRef, bobbyPin, consumeCount) != nullptr;",
 				"}",
 			].join(" "),
 		);
+		const selection = code(source.slice(source.indexOf("TESObjectREFR* FindBobbyPinSource("), start));
+		expect(selection).toContain(
+			"if (!bobbyPin) { return nullptr; } for (auto* source : { playerRef, workshopRef }) { std::int32_t count = 0; if (source && TryGetReferenceItemCountSafe(source, bobbyPin, count) && count >= consumeCount) { return source; } } return nullptr;",
+		);
+		expect(selection).not.toMatch(/TryRemoveItemsSafe|TrySetReferenceUnlockedSafe/);
+		const unlock = code(source.slice(end));
+		expect(unlock).toContain(
+			"auto* source = FindBobbyPinSource(playerRef, workshopRef, pin, consumeCount); if (!source || !TryRemoveItemsSafe(source, pin, consumeCount)) { return false; } } return TrySetReferenceUnlockedSafe(ref, lock);",
+		);
+		expect(unlock.match(/TryRemoveItemsSafe/g)).toHaveLength(1);
+		expect(unlock.match(/TrySetReferenceUnlockedSafe/g)).toHaveLength(1);
 	});
 
 	it("does not account unverified deferred ammo as delivered to a non-player destination", () => {

@@ -1,4 +1,5 @@
 #include "papyrus_lootman_internal.h"
+#include "papyrus_lootman_extra_data.h"
 
 #include <algorithm>
 #include <cmath>
@@ -181,7 +182,7 @@ namespace papyrus_lootman
 	bool HasActivationBlockFlag(TESObjectREFR* ref)
 	{
 		auto* extraList = ref ? ref->extraList.get() : nullptr;
-		auto* extraFlags = extraList ? extraList->GetByType<DiagnosticExtraFlags>() : nullptr;
+		auto* extraFlags = extraList ? GetExtra<DiagnosticExtraFlags>(*extraList) : nullptr;
 		if (!extraFlags)
 		{
 			return false;
@@ -536,7 +537,8 @@ namespace papyrus_lootman
 		const auto dy = context->origin.y - position.y;
 		const auto dz = context->origin.z - position.z;
 		const auto distanceSquared = dx * dx + dy * dy + dz * dz;
-		if (distanceSquared <= 0.0F || distanceSquared > context->maxDistanceSquared)
+		// The distance sort needs a strict weak ordering. Exclude NaN before admission.
+		if (!(distanceSquared > 0.0F && distanceSquared <= context->maxDistanceSquared))
 		{
 			return;
 		}
@@ -782,7 +784,7 @@ namespace papyrus_lootman
 
 		auto* playerCell = player->GetParentCell();
 		auto* playerLocation = player->GetCurrentLocation();
-		if (maxDistance < 1.0F)
+		if (!(maxDistance >= 1.0F))
 		{
 			REX::DEBUG(
 				"source=native component=nearby_object_diagnostics event=scan_failed context=\"{}\" outcome=failed reason=range_too_small player={:08X} range_m={:.3f}",

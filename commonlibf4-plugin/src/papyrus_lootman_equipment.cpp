@@ -1,4 +1,5 @@
 #include "papyrus_lootman_internal.h"
+#include "papyrus_lootman_extra_data.h"
 
 #include <cstdint>
 #include <vector>
@@ -25,7 +26,7 @@ namespace papyrus_lootman
 		list->clear();
 		if (!extraDataList) return false;
 
-		auto objectModData = extraDataList->GetByType<BGSObjectInstanceExtra>();
+		auto objectModData = GetExtra<BGSObjectInstanceExtra>(*extraDataList);
 		if (!objectModData || !objectModData->values) return false;
 
 		auto indexData = objectModData->GetIndexData();

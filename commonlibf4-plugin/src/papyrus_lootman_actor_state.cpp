@@ -1,4 +1,5 @@
 #include "papyrus_lootman_internal.h"
+#include "papyrus_lootman_extra_data.h"
 
 #include <cstdint>
 #include <excpt.h>
@@ -94,10 +95,11 @@ namespace papyrus_lootman
 		QuestAliasFlags flags;
 		if (!extraDataList) return flags;
 
-		auto extraData = extraDataList->GetByType<ExtraAliasInstanceArray>();
+		// Let the enclosing probe distinguish lookup failure from a real quest item.
+		auto* extraData = GetExtra<ExtraAliasInstanceArray>(*extraDataList);
 		if (!extraData) return flags;
 
-		// Every caller reaches this walk through an SEH-guarded Try...Safe frame, and
+		// Every caller reaches this walk through an SEH-guarded frame, and
 		// under /EHsc an SEH unwind skips ~ReadLockGuard, permanently leaking the
 		// engine alias-array read lock and deadlocking the next engine writer. Walk
 		// the untrusted alias data inside its own SEH guard so a fault is caught
@@ -110,10 +112,7 @@ namespace papyrus_lootman
 		}
 		if (!walkSucceeded)
 		{
-			// Some IsDeadForLooting callers do not have an outer SEH boundary. Keep a
-			// fault distinct from a normal non-match without leaking an exception past
-			// those callers: conservatively protect the suspect alias-backed object in
-			// both classifications after the read lock has left scope normally.
+			// Conservatively protect the alias-backed object after releasing the lock.
 			return QuestAliasFlags{ true, true };
 		}
 		return context.flags;
@@ -142,7 +141,11 @@ namespace papyrus_lootman
 			}
 		}
 
-		return ref->extraList && GetQuestAliasFlags(ref->extraList.get()).isEssential;
+		bool essential = false;
+		const auto ok = TryReadEngineData([&] {
+			essential = GetQuestAliasFlags(ref->extraList.get()).isEssential;
+		});
+		return !ok || essential;
 	}
 
 	bool IsAliveButDownActor(const TESObjectREFR* ref)

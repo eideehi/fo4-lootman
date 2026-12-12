@@ -261,7 +261,7 @@ describe("option polarity policy", () => {
 		expect(nearbyLooting.split(trackCapacity).length - 1, "nearby looting should read trackCapacity twice").toBe(2);
 		expect(inventoryTransfer).toContain(trackCapacity);
 		expect(validationSource).toContain(": !properties::GetBool(properties::enable_looting_in_settlement, true);");
-		expect(notificationsSource).toContain("if (!properties::GetBool(properties::display_pickup_message, false))");
+		expect(notificationsSource).toContain("if (!properties::GetBool(properties::display_pickup_message, false) || !injection_data::HasNotifyFilters())");
 
 		expect(terminalLabels).toContain(
 			"{ LabelPage::kPrimary, 5, LabelKind::kBoolProperty, properties::enable_carry_weight_limit },",

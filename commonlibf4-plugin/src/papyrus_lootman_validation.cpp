@@ -1,7 +1,9 @@
 #include "papyrus_lootman_internal.h"
+#include "papyrus_lootman_extra_data.h"
 
 #include <cstring>
 #include <excpt.h>
+#include <utility>
 #include <vector>
 
 #include "form_cache.h"
@@ -135,16 +137,18 @@ namespace papyrus_lootman
 
 	ActivationExtraFlags GetActivationExtraFlags(const TESObjectREFR* ref)
 	{
-		ActivationExtraFlags flags;
 		auto* extraList = ref ? ref->extraList.get() : nullptr;
 		if (!extraList)
 		{
-			return flags;
+			return {};
 		}
 
-		flags.activateRef = extraList->HasType(EXTRA_DATA_TYPE::kActivateRef);
-		flags.openCloseActivateRef = extraList->HasType(EXTRA_DATA_TYPE::kOpenCloseActivateRef);
-		return flags;
+		return ReadExtraData(*extraList, [](const BaseExtraList& data) {
+			ActivationExtraFlags flags;
+			flags.activateRef = data.HasType(EXTRA_DATA_TYPE::kActivateRef);
+			flags.openCloseActivateRef = data.HasType(EXTRA_DATA_TYPE::kOpenCloseActivateRef);
+			return flags;
+		});
 	}
 
 	bool IsTriggeredAmmoActivationCandidate(TESObjectREFR* ref, TESForm* baseForm = nullptr)
@@ -250,7 +254,7 @@ namespace papyrus_lootman
 			}
 		}
 
-		auto extraFlags = ref->extraList->GetByType<ExtraFlagsCompat>();
+		auto extraFlags = GetExtra<ExtraFlagsCompat>(*ref->extraList);
 		if (extraFlags)
 		{
 			auto rawFlags = extraFlags->flags;
@@ -269,7 +273,7 @@ namespace papyrus_lootman
 			return false;
 		}
 
-		auto extraEZ = ref->extraList->GetByType<ExtraEncounterZoneCompat>();
+		auto extraEZ = GetExtra<ExtraEncounterZoneCompat>(*ref->extraList);
 		if (extraEZ)
 		{
 			auto ez = extraEZ->encounterZone;
@@ -673,24 +677,6 @@ namespace papyrus_lootman
 #endif
 	}
 
-	bool TryBuildFallbackStackInfoSafe(const BGSInventoryItem::Stack& stack, InventoryItemInfo& outInfo)
-	{
-#if defined(_MSC_VER)
-		__try
-		{
-			outInfo = BuildFallbackStackInfo(stack);
-			return true;
-		}
-		__except (SehFilterRecoverable(GetExceptionCode()))
-		{
-			return false;
-		}
-#else
-		outInfo = BuildFallbackStackInfo(stack);
-		return true;
-#endif
-	}
-
 	bool TryIsLootableInventoryItemSafe(const TESForm* form, const InventoryItemInfo& info,
 		const PropertiesSnapshot* props, MatchCache* matchCache, bool& outResult)
 	{
@@ -712,12 +698,22 @@ namespace papyrus_lootman
 #endif
 	}
 
+	// BSTSmartPointer copy assignment publishes the pointer before incrementing its
+	// refcount. If that increment faults, the caller would try to release a pointer
+	// it never acquired. Construct separately and publish only after acquisition.
+	static void CopyStackExtra(const BGSInventoryItem::Stack& stack, BSTSmartPointer<ExtraDataList>& outExtra)
+	{
+		auto acquired = stack.extra;
+		outExtra = std::move(acquired);
+	}
+
 	bool TryGetStackExtraSafe(const BGSInventoryItem::Stack& stack, BSTSmartPointer<ExtraDataList>& outExtra)
 	{
+		assert(!outExtra);
 #if defined(_MSC_VER)
 		__try
 		{
-			outExtra = stack.extra;
+			CopyStackExtra(stack, outExtra);
 			return true;
 		}
 		__except (SehFilterRecoverable(GetExceptionCode()))
@@ -725,7 +721,7 @@ namespace papyrus_lootman
 			return false;
 		}
 #else
-		outExtra = stack.extra;
+		CopyStackExtra(stack, outExtra);
 		return true;
 #endif
 	}
@@ -761,12 +757,14 @@ namespace papyrus_lootman
 			props = &localProps;
 		}
 
+		const auto lootableInventoryItemType = props->lootableInventoryItemType;
+		if (lootableInventoryItemType == 0) return false;
+
 		bool result = false;
 		// Reuse the caller's scan buffer when provided (GetMods clears it before each fill), so a nearby
 		// scan does not heap-allocate a fresh vector for every container/corpse it inspects.
 		std::vector<BGSMod::Attachment::Mod*> localModBuffer;
 		std::vector<BGSMod::Attachment::Mod*>& modBufferRef = modBuffer ? *modBuffer : localModBuffer;
-		const auto lootableInventoryItemType = props->lootableInventoryItemType;
 		// Hold the inventory read lock for the whole scan. Every engine-memory access below is routed through
 		// an SEH-guarded Try...Safe helper that returns a value on an access violation instead of unwinding
 		// past this frame, so the only exit while the lock is held is a normal C++ return and ~ReadLockGuard
@@ -823,58 +821,20 @@ namespace papyrus_lootman
 					break;
 				}
 
-				bool stackLootable = false;
-
+				// Missing quest or featured flags must never make a stack eligible.
 				InventoryItemInfo stackInfo{};
 				if (TryGetInventoryStackInfoSafe(*stack, modBufferRef, inventory_info_full, stackInfo))
 				{
-					auto resolvedCount = stackInfo.totalCount;
-					if (resolvedCount <= 0 && stackInfo.equipped)
-					{
-						resolvedCount = 1;
-					}
-					if (resolvedCount <= 0 && sourceIsDead && formType == ENUM_FORM_ID::kWEAP)
-					{
-						resolvedCount = 1;
-					}
+					const bool hasCount = stackInfo.totalCount > 0 || stackInfo.equipped ||
+						(sourceIsDead && formType == ENUM_FORM_ID::kWEAP);
 					bool lootableStack = false;
-					if (resolvedCount > 0 &&
-					    TryIsLootableInventoryItemSafe(form, stackInfo, props, matchCache, lootableStack) &&
-					    lootableStack)
+					if (hasCount &&
+						TryIsLootableInventoryItemSafe(form, stackInfo, props, matchCache, lootableStack) &&
+						lootableStack)
 					{
-						stackLootable = true;
+						result = true;
+						break;
 					}
-				}
-				else
-				{
-					// The stack-info read above already faulted on this stack; build the fallback through an
-					// SEH guard too, because BuildFallbackStackInfo dereferences the same suspect stack.
-					InventoryItemInfo fallbackInfo{};
-					if (TryBuildFallbackStackInfoSafe(*stack, fallbackInfo))
-					{
-						auto resolvedFallbackCount = fallbackInfo.totalCount;
-						if (resolvedFallbackCount <= 0 && fallbackInfo.equipped)
-						{
-							resolvedFallbackCount = 1;
-						}
-						if (resolvedFallbackCount <= 0 && sourceIsDead && formType == ENUM_FORM_ID::kWEAP)
-						{
-							resolvedFallbackCount = 1;
-						}
-						bool lootableFallbackStack = false;
-						if (resolvedFallbackCount > 0 &&
-						    TryIsLootableInventoryItemSafe(form, fallbackInfo, props, matchCache, lootableFallbackStack) &&
-						    lootableFallbackStack)
-						{
-							stackLootable = true;
-						}
-					}
-				}
-
-				if (stackLootable)
-				{
-					result = true;
-					break;
 				}
 
 				BGSInventoryItem::Stack* nextStack = nullptr;
@@ -901,7 +861,7 @@ namespace papyrus_lootman
 		auto workshopRef = ref->GetLinkedRef(workshopKw);
 		if (!workshopRef) return false;
 
-		return workshopRef->extraList && workshopRef->extraList->HasType(EXTRA_DATA_TYPE::kWorkshop);
+		return workshopRef->extraList && HasExtra(*workshopRef->extraList, EXTRA_DATA_TYPE::kWorkshop);
 	}
 
 	bool IsLootableObject(TESObjectREFR* ref, const PropertiesSnapshot* props = nullptr,

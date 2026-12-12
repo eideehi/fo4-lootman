@@ -502,7 +502,7 @@ describe("native console check policy", () => {
 		expect(sortedFiles).not.toContain("UTF16_TO_UTF8");
 
 		const loopStart = initialize.indexOf("for (const auto& file : files)");
-		const parseCatchHeader = "catch (const nlohmann::json::parse_error& e)";
+		const parseCatchHeader = "catch (const nlohmann::json::exception& e)";
 		const parseCatch = initialize.indexOf(parseCatchHeader, loopStart);
 		expect(parseCatch, "missing the parse failure branch").toBeGreaterThan(loopStart);
 		const parseCatchBody = extractOwnedBlock(initialize, parseCatch + parseCatchHeader.length, parseCatchHeader);
@@ -544,5 +544,30 @@ describe("native console check policy", () => {
 			"F4SE::GetPluginVersion(), runtimeVersion, log_settings::GetLogLevelName(log_settings::GetLogLevel()), " +
 				"log_settings::IsRuntimeProbeEnabled(), runtime_probe::IsEnabled())",
 		);
+	});
+
+	it("reads settings once at startup and contains JSON numeric overflow without rewriting the file", () => {
+		const settings = readWorkspaceFile("commonlibf4-plugin/src/log_settings.cpp");
+		const read = sliceBetween(settings, "void ReadSettings(", "bool SaveLogLevel(");
+		expect(read.match(/json::parse\(ifs\)/g)).toHaveLength(1);
+		expect(read).toMatch(/enableRuntimeProbe = probeIt->get<bool>\(\);[\s\S]*src\.find\("log"\)/);
+		expect(read).toMatch(/\*levelIt >= kMinLogLevel && \*levelIt <= kMaxLogLevel[\s\S]*levelIt->get<std::int32_t>/);
+		const save = sliceBetween(settings, "bool SaveLogLevel(", "std::int32_t GetLogLevel(");
+		for (const body of [read, save]) {
+			expect(body).toContain("catch (const nlohmann::json::exception& e)");
+		}
+		expect(save).toMatch(/reason=parse_failed[\s\S]*return false;[\s\S]*std::ios::trunc/);
+		for (const file of ["log_settings", "injection_data", "message_queue"]) {
+			const src = readWorkspaceFile("commonlibf4-plugin/src/" + file + ".cpp");
+			expect(src).not.toMatch(/\.string\(\)/);
+			expect(src).toContain("utility::PathForLog(");
+		}
+	});
+
+	it("registers the permanent task only after plugin callbacks and drops prior session data on new games", () => {
+		const main = readWorkspaceFile("commonlibf4-plugin/src/main.cpp");
+		expect(main).toMatch(/RegisterListener\(OnMessage\)[\s\S]*papyrus->Register\(RegisterPapyrus\)[\s\S]*message_queue::Initialize\(\);/);
+		expect(main).toMatch(/kPreLoadGame \|\|\s*a_msg->type == F4SE::MessagingInterface::kNewGame[\s\S]*papyrus_lootman::OnPreLoadGame\(\);[\s\S]*properties::ResetForLoad\(terminal_labels::CurrentLoadEpoch\(\)\);[\s\S]*message_queue::Reset\(\);/);
+		expect(main).toMatch(/kPostLoadGame \|\|\s*a_msg->type == F4SE::MessagingInterface::kNewGame[\s\S]*terminal_labels::OnPostLoadGame\(\);/);
 	});
 });

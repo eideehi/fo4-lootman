@@ -149,4 +149,28 @@ describe("native SEH snapshot ownership policy", () => {
 			expect(source).not.toMatch(/=\s*GetPlayerTransferProtectedStackCount\(/);
 		}
 	});
+
+	it("releases the extra-list lock on exceptional exits before propagating the read failure", () => {
+		const extra = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_extra_data.h");
+		const read = sliceBetween(extra, "auto ReadExtraData(", "#else").replace(/\s+/g, " ");
+		expect(read).toContain(
+			"list.extraRWLock.lock_read(); __try { result = read(list.extraData); } __finally { list.extraRWLock.unlock_read(); } return result;",
+		);
+		for (const file of fs.readdirSync("commonlibf4-plugin/src").filter((name) => name.endsWith(".cpp"))) {
+			const source = readWorkspaceFile(path.join("commonlibf4-plugin/src", file));
+			expect(source, file).not.toMatch(/->(?:GetByType|HasType)\s*(?:<|\()/);
+		}
+		const essential = sliceBetween(actorState, "bool IsEssential(", "bool IsAliveButDownActor(");
+		expect(essential).toMatch(/TryReadEngineData\([\s\S]*GetQuestAliasFlags\([\s\S]*return !ok \|\| essential;/);
+		const flags = sliceBetween(actorState, "QuestAliasFlags GetQuestAliasFlags(", "bool IsEssential(");
+		expect(flags).toContain("auto* extraData = GetExtra<ExtraAliasInstanceArray>(*extraDataList);");
+	});
+
+	it("keeps display-name lookup and copy inside a fault boundary", () => {
+		const forms = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_forms.cpp");
+		const name = sliceBetween(forms, "std::string GetFormName(", "void LogEvent(");
+		expect(name).toMatch(/std::string name;[\s\S]*if \(!TryReadEngineData\(\[&\] \{ name\.assign\(ReadFormName\(form\)\); \}\)\)/);
+		const containers = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_containers.cpp");
+		expect(containers).toMatch(/if \(!ExecuteSehCallSafe\(&InvokeInventoryItemDisplayNameCall, &context\)\)\s*\{\s*return \{\};/);
+	});
 });

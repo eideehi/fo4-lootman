@@ -53,10 +53,13 @@ namespace papyrus_lootman
 			stackIndex,
 			{}
 		};
-		(void)ExecuteSehCallSafe(&InvokeInventoryItemDisplayNameCall, &context);
+		if (!ExecuteSehCallSafe(&InvokeInventoryItemDisplayNameCall, &context))
+		{
+			return {};
+		}
 		if (!context.name.empty())
 		{
-			return context.name;
+			return std::move(context.name);
 		}
 
 		return GetFormName(fallbackForm);

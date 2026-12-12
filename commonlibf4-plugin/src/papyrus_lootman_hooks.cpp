@@ -1,4 +1,5 @@
 #include "papyrus_lootman_internal.h"
+#include "papyrus_lootman_extra_data.h"
 
 #include <algorithm>
 #include <atomic>
@@ -70,15 +71,17 @@ namespace papyrus_lootman
 			return std::nullopt;
 		}
 
-		if (auto* extraList = cell->extraList.get())
-		{
-			if (auto* detachTime = extraList->GetByType<ExtraCellDetachTimeCompat>())
+		std::optional<std::uint32_t> time;
+		const bool ok = TryReadEngineData([&] {
+			if (auto* list = cell->extraList.get())
 			{
-				return detachTime->detachTime;
+				if (auto* detach = GetExtra<ExtraCellDetachTimeCompat>(*list))
+				{
+					time = detach->detachTime;
+				}
 			}
-		}
-
-		return std::nullopt;
+		});
+		return ok ? time : std::nullopt;
 	}
 
 	using CheckCellBeforeEncounterZoneResetFn = bool (*)(BGSEncounterZone*, TESObjectCELL*);
@@ -1342,7 +1345,9 @@ namespace papyrus_lootman
 			return;
 		}
 		originalPopulateLinkedWorkshopContainers(containers, currentLocation, includePlayer);
-		if (!CanUseWorkshopMaterialAugmentation())
+		// A later site can fail revalidation after this site was patched. Delegate only
+		// until the whole family is installed and the fallback stops counting this link.
+		if (!IsSharedWorkshopContainerAugmentationInstalled() || !CanUseWorkshopMaterialAugmentation())
 		{
 			return;
 		}
@@ -1462,7 +1467,7 @@ namespace papyrus_lootman
 			targetForm.formType,
 			includeLinked,
 			result,
-			ReadOutCount(outCount),
+			result ? ReadOutCount(outCount) : 0u,
 			context.currentWorkshop.handle,
 			context.currentWorkshop.workshop.readable,
 			context.currentWorkshop.workshop.formID,
@@ -1640,7 +1645,8 @@ namespace papyrus_lootman
 			return adjustment;
 		}
 
-		if (!IsReadableFormType(reinterpret_cast<TESForm*>(owner), ENUM_FORM_ID::kREFR) ||
+		if (!CanUseWorkshopMaterialAugmentation() ||
+			!IsReadableFormType(reinterpret_cast<TESForm*>(owner), ENUM_FORM_ID::kREFR) ||
 			!IsReadableFormType(component, ENUM_FORM_ID::kCMPO))
 		{
 			return adjustment;
@@ -1682,8 +1688,6 @@ namespace papyrus_lootman
 		bool originalResult)
 	{
 		WorkshopMaterialCountAdjustment adjustment;
-		adjustment.baseCount = outCount ? *outCount : 0;
-		adjustment.totalCount = adjustment.baseCount;
 
 		if (sourceId != 0xB2 ||
 			!originalResult ||
@@ -1692,6 +1696,7 @@ namespace papyrus_lootman
 			!outCount ||
 			!form ||
 			LinkedCountCoversRememberedLootManWorkshop(includeLinked) ||
+			!CanUseWorkshopMaterialAugmentation() ||
 			!IsReadableFormType(form, ENUM_FORM_ID::kCMPO) ||
 			!IsReadableFormType(reinterpret_cast<TESForm*>(owner), ENUM_FORM_ID::kREFR))
 		{
@@ -1711,6 +1716,8 @@ namespace papyrus_lootman
 			return adjustment;
 		}
 
+		adjustment.baseCount = *outCount;
+		adjustment.totalCount = adjustment.baseCount;
 		adjustment.currentWorkshop = currentWorkshop;
 		adjustment.currentLocation = currentLocation;
 		adjustment.lootManWorkshop = lootManWorkshop;
@@ -1743,16 +1750,13 @@ namespace papyrus_lootman
 		const bool result = originalComponentCountHelper ?
 			originalComponentCountHelper(owner, outCount, form, includeLinked) :
 			false;
-		if (CanUseWorkshopMaterialAugmentation())
-		{
-			(void)ApplyRememberedWorkshopMaterialCount(
-				sourceId,
-				owner,
-				outCount,
-				form,
-				includeLinked,
-				result);
-		}
+		(void)ApplyRememberedWorkshopMaterialCount(
+			sourceId,
+			owner,
+			outCount,
+			form,
+			includeLinked,
+			result);
 		if (IsWorkshopMaterialProbeActive())
 		{
 			LogComponentCountProbe(sourceId, sourceName, owner, outCount, form, includeLinked, result);
@@ -1853,25 +1857,6 @@ namespace papyrus_lootman
 		const auto baseCount = originalDirectComponentCount ?
 			originalDirectComponentCount(owner, component, includeLinked) :
 			0;
-		if (!CanUseWorkshopMaterialAugmentation())
-		{
-			if (probeActive)
-			{
-				WorkshopMaterialCountAdjustment adjustment;
-				adjustment.baseCount = baseCount;
-				adjustment.totalCount = baseCount;
-				LogDirectComponentCountProbe(
-					sourceId,
-					sourceName,
-					owner,
-					component,
-					includeLinked,
-					baseCount,
-					adjustment);
-			}
-			return baseCount;
-		}
-
 		const auto adjustment = ApplyRememberedWorkshopDirectComponentCount(
 			owner,
 			component,
@@ -2332,10 +2317,6 @@ namespace papyrus_lootman
 		TESObjectREFR* ownerWorkshop = nullptr,
 		bool requireOwnerWorkshop = false)
 	{
-		if (!CanUseWorkshopMaterialAugmentation())
-		{
-			return {};
-		}
 		if (LinkedCountCoversRememberedLootManWorkshop(true))
 		{
 			// EvaluateWorkshopResourceStatusCall always queries with includeLinked=true.
@@ -2346,6 +2327,10 @@ namespace papyrus_lootman
 			// paying for an O(container size) engine walk per required component whose
 			// result can never change the outcome - this was the dominant cost behind
 			// the settlement build-menu scroll lag (GitHub issue #17).
+			return {};
+		}
+		if (!CanUseWorkshopMaterialAugmentation())
+		{
 			return {};
 		}
 
@@ -2455,7 +2440,8 @@ namespace papyrus_lootman
 	void ConsumeWorkshopBuildDeficits(
 		const char* sourceName,
 		const SelectedWorkshopRecipeProbeSnapshot& recipeProbe,
-		const WorkshopResourceStatusEvaluation& evaluation)
+		const WorkshopResourceStatusEvaluation& evaluation,
+		bool probeActive)
 	{
 		if (!evaluation.applied ||
 			evaluation.componentRemovals.empty() ||
@@ -2473,9 +2459,12 @@ namespace papyrus_lootman
 				continue;
 			}
 
-			totalConsumeFromLootMan = static_cast<std::uint32_t>(std::min<std::uint64_t>(
-				static_cast<std::uint64_t>(totalConsumeFromLootMan) + removal.consumeFromLootMan,
-				static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max())));
+			if (probeActive)
+			{
+				totalConsumeFromLootMan = static_cast<std::uint32_t>(std::min<std::uint64_t>(
+					static_cast<std::uint64_t>(totalConsumeFromLootMan) + removal.consumeFromLootMan,
+					static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max())));
+			}
 			if (canRemove)
 			{
 				originalRemoveComponents(
@@ -2488,6 +2477,11 @@ namespace papyrus_lootman
 					0,
 					nullptr);
 			}
+		}
+
+		if (!probeActive)
+		{
+			return;
 		}
 
 		const auto* firstRemoval = evaluation.componentRemovals.empty() ?
@@ -2570,10 +2564,6 @@ namespace papyrus_lootman
 		const auto originalStatus = originalWorkshopResourceStatus ?
 			originalWorkshopResourceStatus() :
 			0u;
-		if (!CanUseWorkshopMaterialAugmentation())
-		{
-			return originalStatus;
-		}
 		if (originalStatus != kWorkshopResourceStatusMissingResources)
 		{
 			return originalStatus;
@@ -2584,6 +2574,10 @@ namespace papyrus_lootman
 			// empty once the shared-container hook covers the linked count, so the
 			// adjust block can never run and only the runtime-probe trace log would
 			// read the probe. Skip the SEH-guarded recipe capture entirely.
+			return originalStatus;
+		}
+		if (!CanUseWorkshopMaterialAugmentation())
+		{
 			return originalStatus;
 		}
 
@@ -2625,7 +2619,6 @@ namespace papyrus_lootman
 		const char* sourceName,
 		std::uint32_t row,
 		std::uint32_t inputMenuResult,
-		std::uint32_t beforeOut,
 		std::uint32_t originalOut,
 		std::uint32_t adjustedOut,
 		bool result,
@@ -2638,7 +2631,6 @@ namespace papyrus_lootman
 			reinterpret_cast<std::uintptr_t>(selectedRecipe.recipe),
 			selectedRecipe.recipeForm.formID ^
 				(evaluation.currentLocation ? evaluation.currentLocation->formID : 0) ^
-				(beforeOut << 24) ^
 				(originalOut << 16) ^
 				(adjustedOut << 8) ^
 				(result ? 0x80u : 0u) ^
@@ -2649,11 +2641,10 @@ namespace papyrus_lootman
 		}
 
 		REX::TRACE(
-			"source=native component=workshop_material event=probe kind=menu_availability hook_source={} row={} input_menu_result={} before_out={} original_out={} adjusted_out={} result={} adjusted={} selected_row={} menu_result={} menu_node={:016X} menu_readable={} recipe={:016X} recipe_readable={} recipe_form={:08X} recipe_type={} required_items={} satisfied_items={} lootman_backed_items={} evaluated={} all_satisfied={} seh_failed={} current_workshop={:08X} current_location={:08X} lootman_workshop={:08X} missing_form={:08X} missing_required={} missing_base_count={} missing_lootman_count={} missing_total_count={} unsupported_form={:08X} unsupported_type={}",
+			"source=native component=workshop_material event=probe kind=menu_availability hook_source={} row={} input_menu_result={} original_out={} adjusted_out={} result={} adjusted={} selected_row={} menu_result={} menu_node={:016X} menu_readable={} recipe={:016X} recipe_readable={} recipe_form={:08X} recipe_type={} required_items={} satisfied_items={} lootman_backed_items={} evaluated={} all_satisfied={} seh_failed={} current_workshop={:08X} current_location={:08X} lootman_workshop={:08X} missing_form={:08X} missing_required={} missing_base_count={} missing_lootman_count={} missing_total_count={} unsupported_form={:08X} unsupported_type={}",
 			sourceName,
 			row,
 			inputMenuResult,
-			beforeOut,
 			originalOut,
 			adjustedOut,
 			result,
@@ -2691,26 +2682,16 @@ namespace papyrus_lootman
 		std::uint32_t sourceId,
 		const char* sourceName)
 	{
-		const auto beforeOut = outValue ? *outValue : 0;
 		const bool result = originalWorkshopMenuAvailability ?
 			originalWorkshopMenuAvailability(outValue, row, menuResult) :
 			false;
-		const auto originalOut = outValue ? *outValue : 0;
-		if (!CanUseWorkshopMaterialAugmentation())
+		if (!result || !outValue || LinkedCountCoversRememberedLootManWorkshop(true))
 		{
 			return result;
 		}
-		if (!result || !outValue || originalOut != 0)
+		const auto originalOut = *outValue;
+		if (originalOut != 0 || !CanUseWorkshopMaterialAugmentation())
 		{
-			return result;
-		}
-		if (LinkedCountCoversRememberedLootManWorkshop(true))
-		{
-			// EvaluateWorkshopResourceStatus returns an empty evaluation once the
-			// shared-container hook covers the linked count, so the adjust block below
-			// can never run and the only other consumer is the runtime-probe trace
-			// availability log. Capturing the menu-node probe costs an SEH frame plus an
-			// engine menu-node lookup on every hooked row, so skip it here.
 			return result;
 		}
 
@@ -2728,18 +2709,20 @@ namespace papyrus_lootman
 			evaluation.applied = true;
 		}
 
-		LogWorkshopMenuAvailability(
-			sourceId,
-			sourceName,
-			row,
-			menuResult,
-			beforeOut,
-			originalOut,
-			adjustedOut,
-			result,
-			adjusted,
-			selectedRecipe,
-			evaluation);
+		if (IsWorkshopMaterialProbeActive())
+		{
+			LogWorkshopMenuAvailability(
+				sourceId,
+				sourceName,
+				row,
+				menuResult,
+				originalOut,
+				adjustedOut,
+				result,
+				adjusted,
+				selectedRecipe,
+				evaluation);
+		}
 		return result;
 	}
 
@@ -3320,7 +3303,11 @@ namespace papyrus_lootman
 			owner,
 			scratchList,
 			scaleRequiredCount);
-		if (!CanUseWorkshopMaterialAugmentation())
+		// Successful vanilla checks always clear pending consumption. A covered
+		// check cannot seed it, but keep the normal path for any pending work.
+		const bool covered = LinkedCountCoversRememberedLootManWorkshop(true);
+		if ((!probeActive && (originalResult || (covered && !pendingWorkshopBuildConsumption.active))) ||
+			!CanUseWorkshopMaterialAugmentation())
 		{
 			pendingWorkshopBuildConsumption = {};
 			return originalResult;
@@ -3350,14 +3337,8 @@ namespace papyrus_lootman
 		const auto runtimeStateGeneration = GetWorkshopRuntimeStateGeneration();
 		SelectedWorkshopRecipeProbeSnapshot recipeProbe;
 		WorkshopResourceStatusEvaluation evaluation;
-		if (!LinkedCountCoversRememberedLootManWorkshop(true))
+		if (!covered)
 		{
-			// EvaluateWorkshopResourceStatus returns an empty evaluation once the
-			// shared-container hook covers the linked count, so the capture and the walk
-			// are pure cost there. The generation check, the pending-consumption
-			// bookkeeping and the immediate-consume branch below still run for every
-			// source id; with applied=false they behave exactly as they did with the
-			// empty evaluation this branch used to compute.
 			recipeProbe = CaptureWorkshopRecipePointerProbe(recipe);
 			evaluation = EvaluateWorkshopResourceStatus(recipeProbe, owner);
 		}
@@ -3384,7 +3365,7 @@ namespace papyrus_lootman
 			evaluation);
 		if (ShouldConsumeWorkshopBuildDeficitsImmediately(sourceId) && evaluation.applied)
 		{
-			ConsumeWorkshopBuildDeficits(sourceName, recipeProbe, evaluation);
+			ConsumeWorkshopBuildDeficits(sourceName, recipeProbe, evaluation, probeActive);
 			pendingWorkshopBuildConsumption = {};
 		}
 
@@ -3497,7 +3478,14 @@ namespace papyrus_lootman
 		if (!originalDirectComponentCount ||
 			!owner ||
 			!form ||
-			requestedCount == 0 ||
+			requestedCount == 0)
+		{
+			return plan;
+		}
+
+		// HookedRemoveComponents also passes includeLinked=false, which still
+		// needs a supplemental plan even when the shared hook is installed.
+		if (LinkedCountCoversRememberedLootManWorkshop(includeLinked) ||
 			!IsReadableFormType(owner, ENUM_FORM_ID::kREFR))
 		{
 			return plan;
@@ -3516,18 +3504,6 @@ namespace papyrus_lootman
 			targetForm.formType == static_cast<std::uint32_t>(ENUM_FORM_ID::kMISC);
 		if (!targetIsComponent && !targetIsDirectItem)
 		{
-			return plan;
-		}
-
-		if (LinkedCountCoversRememberedLootManWorkshop(includeLinked))
-		{
-			// Mirrors the EvaluateWorkshopResourceStatus guard: when includeLinked is
-			// true and the shared-container hook installed, the vanilla engine's own
-			// walk already covers the LootMan-linked workshop, so no supplemental
-			// removal can ever apply here. Skip the per-component walk. Note this
-			// function is also called with includeLinked=false (HookedRemoveComponents
-			// forwarding the engine's own value) - in that case this guard must NOT
-			// fire, and the plan must still be computed normally.
 			return plan;
 		}
 
@@ -3686,7 +3662,9 @@ namespace papyrus_lootman
 			return;
 		}
 
-		if (!CanUseWorkshopMaterialAugmentation())
+		const bool probeActive = IsWorkshopMaterialProbeActive();
+		if ((!probeActive && !pendingWorkshopBuildConsumption.active && LinkedCountCoversRememberedLootManWorkshop(true)) ||
+			!CanUseWorkshopMaterialAugmentation())
 		{
 			originalWorkshopConsumeComponent(form, count);
 			pendingWorkshopBuildConsumption = {};
@@ -3747,7 +3725,7 @@ namespace papyrus_lootman
 			}
 		}
 
-		if (IsWorkshopMaterialProbeActive())
+		if (probeActive)
 		{
 			LogWorkshopMaterialConsumption(
 				sourceId,
@@ -3792,7 +3770,9 @@ namespace papyrus_lootman
 		std::uint32_t sourceId,
 		const char* sourceName)
 	{
-		if (!CanUseWorkshopMaterialAugmentation())
+		const bool probeActive = IsWorkshopMaterialProbeActive();
+		if ((!probeActive && LinkedCountCoversRememberedLootManWorkshop(includeLinked)) ||
+			!CanUseWorkshopMaterialAugmentation())
 		{
 			if (originalRemoveComponents)
 			{
@@ -3865,7 +3845,7 @@ namespace papyrus_lootman
 			}
 		}
 
-		if (IsWorkshopMaterialProbeActive())
+		if (probeActive)
 		{
 			LogWorkshopMaterialConsumption(
 				sourceId,

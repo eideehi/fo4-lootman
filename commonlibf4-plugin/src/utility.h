@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <string>
 
 namespace utility
@@ -10,6 +11,7 @@ namespace utility
 	// text before it is interpolated into a structured key="..." log, so a crafted value cannot inject
 	// CR/LF record splits or forged key=value tokens.
 	std::string SanitizeLogText(const std::string& value);
+	std::string PathForLog(const std::filesystem::path& path);
 
 	// Render a configuration float the way the mod shows numbers to the player:
 	// the default decimal form with trailing zeros, and then a trailing decimal

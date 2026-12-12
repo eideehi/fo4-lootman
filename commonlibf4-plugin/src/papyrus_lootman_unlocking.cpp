@@ -124,52 +124,30 @@ namespace papyrus_lootman
 			locksmith04);
 	}
 
-	bool TryUnlockContainerWithPins(
-		TESObjectREFR* ref,
-		TESObjectREFR* bobbyPinContainerRef,
-		Actor* player,
-		TESForm* bobbyPinForm,
-		BGSPerk* locksmith01,
-		BGSPerk* locksmith02,
-		BGSPerk* locksmith03,
-		BGSPerk* locksmith04,
-		bool unlockLockedContainer)
+	// A single inventory must cover the whole cost. Choose it before any mutation so
+	// an inconclusive removal or unlock cannot also charge the second inventory.
+	TESObjectREFR* FindBobbyPinSource(
+		TESObjectREFR* playerRef,
+		TESObjectREFR* workshopRef,
+		TESBoundObject* bobbyPin,
+		std::int32_t consumeCount)
 	{
-		REFR_LOCK* lock = nullptr;
-		const auto consumeCount = GetUnlockBobbyPinCost(
-			ref,
-			player,
-			locksmith01,
-			locksmith02,
-			locksmith03,
-			locksmith04,
-			unlockLockedContainer,
-			lock);
-		if (consumeCount < 0)
+		if (!bobbyPin)
 		{
-			return false;
+			return nullptr;
 		}
 
-		auto* bobbyPin = bobbyPinForm ? bobbyPinForm->As<TESBoundObject>() : nullptr;
-		std::int32_t bobbyPinCount = 0;
-		const bool gotBobbyPinCount = consumeCount == 0 ||
-			(bobbyPinContainerRef && bobbyPin &&
-			 TryGetReferenceItemCountSafe(bobbyPinContainerRef, bobbyPin, bobbyPinCount));
-		if (!gotBobbyPinCount || bobbyPinCount < consumeCount)
+		for (auto* source : { playerRef, workshopRef })
 		{
-			return false;
+			std::int32_t count = 0;
+			if (source && TryGetReferenceItemCountSafe(source, bobbyPin, count) && count >= consumeCount)
+			{
+				return source;
+			}
 		}
-
-		if (consumeCount > 0 && !TryRemoveItemsSafe(bobbyPinContainerRef, bobbyPin, consumeCount))
-		{
-			return false;
-		}
-
-		return TrySetReferenceUnlockedSafe(ref, lock);
+		return nullptr;
 	}
 
-	// Read-only mirror of TryUnlockContainerForLooting's checks: the same pin cost, and the same
-	// rule that the player alone, or else the workshop alone, must hold the whole cost.
 	bool CanUnlockContainerForLootingNow(
 		TESObjectREFR* ref,
 		TESObjectREFR* playerRef,
@@ -202,23 +180,7 @@ namespace papyrus_lootman
 		}
 
 		auto* bobbyPin = bobbyPinForm ? bobbyPinForm->As<TESBoundObject>() : nullptr;
-		if (!bobbyPin)
-		{
-			return false;
-		}
-
-		std::int32_t playerBobbyPinCount = 0;
-		if (playerRef &&
-			TryGetReferenceItemCountSafe(playerRef, bobbyPin, playerBobbyPinCount) &&
-			playerBobbyPinCount >= consumeCount)
-		{
-			return true;
-		}
-
-		std::int32_t workshopBobbyPinCount = 0;
-		return workshopRef &&
-			TryGetReferenceItemCountSafe(workshopRef, bobbyPin, workshopBobbyPinCount) &&
-			workshopBobbyPinCount >= consumeCount;
+		return FindBobbyPinSource(playerRef, workshopRef, bobbyPin, consumeCount) != nullptr;
 	}
 
 	bool TryUnlockContainerForLooting(
@@ -233,25 +195,29 @@ namespace papyrus_lootman
 		bool unlockLockedContainer)
 	{
 		auto* player = playerRef ? playerRef->As<Actor>() : nullptr;
-		return TryUnlockContainerWithPins(
-				ref,
-				playerRef,
-				player,
-				bobbyPin,
-				locksmith01,
-				locksmith02,
-				locksmith03,
-				locksmith04,
-				unlockLockedContainer) ||
-			TryUnlockContainerWithPins(
-				ref,
-				workshopRef,
-				player,
-				bobbyPin,
-				locksmith01,
-				locksmith02,
-				locksmith03,
-				locksmith04,
-				unlockLockedContainer);
+		REFR_LOCK* lock = nullptr;
+		const auto consumeCount = GetUnlockBobbyPinCost(
+			ref,
+			player,
+			locksmith01,
+			locksmith02,
+			locksmith03,
+			locksmith04,
+			unlockLockedContainer,
+			lock);
+		if (consumeCount < 0)
+		{
+			return false;
+		}
+		if (consumeCount > 0)
+		{
+			auto* pin = bobbyPin ? bobbyPin->As<TESBoundObject>() : nullptr;
+			auto* source = FindBobbyPinSource(playerRef, workshopRef, pin, consumeCount);
+			if (!source || !TryRemoveItemsSafe(source, pin, consumeCount))
+			{
+				return false;
+			}
+		}
+		return TrySetReferenceUnlockedSafe(ref, lock);
 	}
 }

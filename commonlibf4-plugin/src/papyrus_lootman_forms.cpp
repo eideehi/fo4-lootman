@@ -192,7 +192,14 @@ namespace papyrus_lootman
 		}
 	}
 
-	std::string GetFormName(TESForm* form)
+	TESFormID FormIDForLog(const TESForm* form)
+	{
+		TESFormID id = 0;
+		unsigned long fault = 0;
+		return form && TryReadFormIDSafe(form, id, fault) ? id : 0;
+	}
+
+	static std::string_view ReadFormName(TESForm* form)
 	{
 		if (!form)
 		{
@@ -211,7 +218,7 @@ namespace papyrus_lootman
 				const auto baseName = TESFullName::GetFullName(*baseForm);
 				if (!baseName.empty())
 				{
-					return std::string(baseName);
+					return baseName;
 				}
 			}
 		}
@@ -219,11 +226,23 @@ namespace papyrus_lootman
 		const auto fullName = TESFullName::GetFullName(*form);
 		if (!fullName.empty())
 		{
-			return std::string(fullName);
+			return fullName;
 		}
 
 		auto* editorID = GetFormEditorIDOrEmpty(form);
 		return editorID ? editorID : "";
+	}
+
+	std::string GetFormName(TESForm* form)
+	{
+		// A failed display-name probe may lead here for the same damaged form.
+		// Keep the string owner outside the SEH frame, including during the copy.
+		std::string name;
+		if (!TryReadEngineData([&] { name.assign(ReadFormName(form)); }))
+		{
+			return {};
+		}
+		return name;
 	}
 
 	void LogEvent(
@@ -259,7 +278,7 @@ namespace papyrus_lootman
 		// lets the label module refuse to publish them for the incoming one.
 		const auto labelLoadEpoch = terminal_labels::CurrentLoadEpoch();
 
-		properties::Update(propertyName.c_str());
+		properties::Update(propertyName.c_str(), labelLoadEpoch);
 
 		const auto* rawPropertyName = propertyName.c_str();
 		if (!rawPropertyName || *rawPropertyName == '\0')

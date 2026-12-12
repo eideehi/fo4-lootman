@@ -1,4 +1,5 @@
 #include "papyrus_lootman_internal.h"
+#include "papyrus_lootman_extra_data.h"
 
 #include <cstdint>
 #include <exception>
@@ -24,7 +25,7 @@ namespace papyrus_lootman
 	{
 		if (!extraDataList) return nullptr;
 
-		auto instanceData = extraDataList->GetByType<ExtraInstanceData>();
+		auto instanceData = GetExtra<ExtraInstanceData>(*extraDataList);
 		if (!instanceData) return nullptr;
 
 		return instanceData->data.get();

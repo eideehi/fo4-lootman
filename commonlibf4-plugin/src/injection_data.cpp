@@ -236,7 +236,7 @@ namespace injection_data
 			REX::WARN(
 				"source=native component=injection_data event=config_entry_invalid path=/{} file=\"{}\" reason=invalid_type",
 				kListsKey,
-				file.string());
+				utility::PathForLog(file));
 			return;
 		}
 
@@ -250,7 +250,7 @@ namespace injection_data
 				degradedMode = true;
 				REX::WARN(
 					"source=native component=injection_data event=list_definition_invalid reason=malformed_name file=\"{}\" name=\"{}\"",
-					file.string(),
+					utility::PathForLog(file),
 					utility::SanitizeLogText(name));
 				continue;
 			}
@@ -268,7 +268,7 @@ namespace injection_data
 						degradedMode = true;
 						REX::WARN(
 							"source=native component=injection_data event=list_definition_invalid reason=non_string file=\"{}\" name=\"{}\"",
-							file.string(),
+							utility::PathForLog(file),
 							utility::SanitizeLogText(name));
 						continue;
 					}
@@ -286,7 +286,7 @@ namespace injection_data
 				degradedMode = true;
 				REX::WARN(
 					"source=native component=injection_data event=list_definition_invalid reason=invalid_type file=\"{}\" name=\"{}\"",
-					file.string(),
+					utility::PathForLog(file),
 					utility::SanitizeLogText(name));
 			}
 		}
@@ -335,7 +335,7 @@ namespace injection_data
 					REX::WARN(
 						"source=native component=injection_data event=config_entry_invalid path={} file=\"{}\" reason=non_string",
 						kNotifyCategoryPath,
-						file.string());
+						utility::PathForLog(file));
 					continue;
 				}
 
@@ -347,7 +347,7 @@ namespace injection_data
 					REX::WARN(
 						"source=native component=injection_data event=config_category_unknown path={} file=\"{}\" category=\"{}\"",
 						kNotifyCategoryPath,
-						file.string(),
+						utility::PathForLog(file),
 						utility::SanitizeLogText(category));
 					continue;
 				}
@@ -367,7 +367,7 @@ namespace injection_data
 				REX::WARN(
 					"source=native component=injection_data event=config_category_unknown path={} file=\"{}\" category=\"{}\"",
 					kNotifyCategoryPath,
-					file.string(),
+					utility::PathForLog(file),
 					utility::SanitizeLogText(category));
 			}
 			notifyCategoryMask = bit;
@@ -378,7 +378,7 @@ namespace injection_data
 		REX::WARN(
 			"source=native component=injection_data event=config_entry_invalid path={} file=\"{}\" reason=invalid_type",
 			kNotifyCategoryPath,
-			file.string());
+			utility::PathForLog(file));
 	}
 
 	RE::TESForm* ValueAsForm(const Value& value)
@@ -527,7 +527,7 @@ namespace injection_data
 		{
 			REX::ERROR(
 				"source=native component=injection_data event=directory_missing outcome=failed path=\"{}\" reason=\"{}\"",
-				dir.string(),
+				utility::PathForLog(dir),
 				existsEc.message());
 			return false;
 		}
@@ -543,9 +543,7 @@ namespace injection_data
 				const auto& file = entry.path();
 				if (!entry.is_regular_file()) continue;
 
-				auto ext = file.extension().string();
-				std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-				if (ext == ".json")
+				if (_wcsicmp(file.extension().c_str(), L".json") == 0)
 				{
 					files.push_back(file);
 				}
@@ -556,7 +554,7 @@ namespace injection_data
 			degradedMode = true;
 			REX::ERROR(
 				"source=native component=injection_data event=directory_scan_failed path=\"{}\" reason=\"{}\"",
-				dir.string(),
+				utility::PathForLog(dir),
 				utility::SanitizeLogText(e.what()));
 		}
 
@@ -583,7 +581,7 @@ namespace injection_data
 			if (!ifs.is_open())
 			{
 				degradedMode = true;
-				REX::WARN("source=native component=injection_data event=file_open_failed path=\"{}\"", file.string());
+				REX::WARN("source=native component=injection_data event=file_open_failed path=\"{}\"", utility::PathForLog(file));
 				continue;
 			}
 
@@ -592,7 +590,7 @@ namespace injection_data
 			{
 				src = nlohmann::json::parse(ifs);
 			}
-			catch (const nlohmann::json::parse_error& e)
+			catch (const nlohmann::json::exception& e)
 			{
 				// A single malformed supplemental file must not disable the whole
 				// mod. The user guide invites third parties to drop their own .json
@@ -602,7 +600,7 @@ namespace injection_data
 				degradedMode = true;
 				REX::ERROR(
 					"source=native component=injection_data event=json_parse_failed path=\"{}\" reason=\"{}\"",
-					file.string(),
+					utility::PathForLog(file),
 					utility::SanitizeLogText(e.what()));
 				continue;
 			}
@@ -640,7 +638,7 @@ namespace injection_data
 							REX::WARN(
 								"source=native component=injection_data event=config_entry_invalid path={} file=\"{}\" reason=non_string",
 								path,
-								file.string());
+								utility::PathForLog(file));
 							continue;
 						}
 						values.emplace(item.get<std::string>());
@@ -661,7 +659,7 @@ namespace injection_data
 					REX::WARN(
 						"source=native component=injection_data event=config_entry_invalid path={} file=\"{}\" reason=invalid_type value=\"{}\"",
 						path,
-						file.string(),
+						utility::PathForLog(file),
 						utility::SanitizeLogText(value.dump()));
 				}
 			}
@@ -686,7 +684,7 @@ namespace injection_data
 					REX::WARN(
 						"source=native component=injection_data event=config_entry_invalid path={} file=\"{}\" reason=invalid_type",
 						kNotifyLegendaryEquipmentPath,
-						file.string());
+						utility::PathForLog(file));
 				}
 			}
 

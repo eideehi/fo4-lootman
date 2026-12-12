@@ -11,10 +11,16 @@ describe("native hook runtime validation policy", () => {
 		const writeStart = source.indexOf("OriginalFn WriteValidatedDirectCallHook(");
 		const installStart = source.indexOf("bool InstallDirectCallHookFamily(");
 		const nextTemplate = source.indexOf("template <class OriginalFn, class HookFn>", installStart);
+		expect(validationStart).toBeGreaterThanOrEqual(0);
+		expect(writeStart).toBeGreaterThan(validationStart);
+		expect(installStart).toBeGreaterThan(writeStart);
+		expect(nextTemplate).toBeGreaterThan(installStart);
 		const install = source.slice(installStart, nextTemplate);
 
 		expect(source.slice(0, writeStart)).toContain("targetRva != site.expectedTargetRva");
 		expect(source.slice(0, writeStart)).toContain("site.contextBytes.begin()");
-		expect(install.indexOf("ValidateDirectCallSiteFamily(")).toBeLessThan(install.indexOf("WriteValidatedDirectCallHook<OriginalFn>("));
+		const validate = install.indexOf("ValidateDirectCallSiteFamily(");
+		expect(validate).toBeGreaterThanOrEqual(0);
+		expect(install.indexOf("WriteValidatedDirectCallHook<OriginalFn>(")).toBeGreaterThan(validate);
 	});
 });

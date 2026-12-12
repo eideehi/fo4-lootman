@@ -1,4 +1,5 @@
 #include "papyrus_lootman_internal.h"
+#include "papyrus_lootman_extra_data.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -33,25 +34,20 @@ namespace papyrus_lootman
 	bool TryIsInventoryStackFavoriteSafe(const BGSInventoryItem::Stack& stack, bool& outFavorite)
 	{
 		outFavorite = false;
-		auto* extra = stack.extra.get();
-		if (!extra)
-		{
-			return true;
-		}
-
 #if defined(_MSC_VER)
 		__try
 		{
-			outFavorite = extra->HasType(EXTRA_DATA_TYPE::kFavorite);
+#endif
+			// The predecessor's next pointer can itself point at an unreadable stack.
+			auto* extra = stack.extra.get();
+			outFavorite = extra && HasExtra(*extra, EXTRA_DATA_TYPE::kFavorite);
 			return true;
+#if defined(_MSC_VER)
 		}
 		__except (SehFilterRecoverable(GetExceptionCode()))
 		{
 			return false;
 		}
-#else
-		outFavorite = extra->HasType(EXTRA_DATA_TYPE::kFavorite);
-		return true;
 #endif
 	}
 
@@ -92,7 +88,12 @@ namespace papyrus_lootman
 		}
 
 		bool stackFavorite = false;
-		if (TryIsInventoryStackFavoriteSafe(stack, stackFavorite) && stackFavorite)
+		if (!TryIsInventoryStackFavoriteSafe(stack, stackFavorite))
+		{
+			// A failed favorite lookup cannot authorize moving or scrapping this stack.
+			return stackInfo.totalCount;
+		}
+		if (stackFavorite)
 		{
 			protectedCount = std::max(protectedCount, 1);
 		}

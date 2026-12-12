@@ -6,6 +6,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "injection_data.h"
@@ -139,7 +140,6 @@ namespace papyrus_lootman
 		std::int32_t count = 0;
 		float unitWeight = 0.0F;
 		BSTSmartPointer<ExtraDataList> extra;
-		bool preserveStackExtra = false;
 		InventoryItemInfo info;
 		std::string itemName;
 	};
@@ -151,10 +151,49 @@ namespace papyrus_lootman
 		float unitWeight = 0.0F;
 		std::optional<std::uint32_t> stackIndex;
 		BSTSmartPointer<ExtraDataList> extra;
-		bool preserveStackExtra = false;
 		InventoryItemInfo info;
 		std::string itemName;
 	};
+
+	// Called under the inventory read lock. Only whole instance-bearing stacks
+	// need to keep their extra list alive beyond the scan. A failed lookup must
+	// skip the stack before it can enter the ordinary removal path.
+	static bool TryPrepareStackTransfer(
+		const BGSInventoryItem::Stack& stack,
+		TESBoundObject* form,
+		std::int32_t movingCount,
+		std::int32_t stackCount,
+		BSTSmartPointer<ExtraDataList>& preservedExtra,
+		const LootCapacityContext* capacity = nullptr,
+		float* unitWeight = nullptr)
+	{
+		BSTSmartPointer<ExtraDataList> extra;
+		if (!TryGetStackExtraSafe(stack, extra))
+		{
+			return false;
+		}
+
+		if (capacity && capacity->enabled)
+		{
+			TBO_InstanceData* instanceData = nullptr;
+			if (!unitWeight || !TryGetInstanceDataSafe(extra.get(), instanceData) ||
+				!TryGetItemUnitWeightSafe(form, instanceData, *unitWeight))
+			{
+				return false;
+			}
+		}
+
+		const auto preserve = ShouldPreserveStackExtraForTransfer(form, extra.get(), movingCount, stackCount);
+		if (!preserve.has_value())
+		{
+			return false;
+		}
+		if (*preserve)
+		{
+			preservedExtra = std::move(extra);
+		}
+		return true;
+	}
 
 	bool IsExcludedByMiscSubtype(TESForm* form, std::int32_t subType, BGSKeyword* looseModKeyword)
 	{
@@ -180,7 +219,11 @@ namespace papyrus_lootman
 		bool notifyMovedItems,
 		const BGSListForm* excludedForms)
 	{
-		if (!src || !dest || src == dest || itemType > all_item)
+		if (!src || !dest || src == dest || itemType == 0 || itemType > all_item)
+		{
+			return 0;
+		}
+		if (capacity && !capacity->CanAcceptAny())
 		{
 			return 0;
 		}
@@ -197,8 +240,7 @@ namespace papyrus_lootman
 		// nested lists. Read it before taking the inventory read lock so the locked
 		// scan below never touches the FormList.
 		std::vector<TESFormID> excludedFormIds;
-		if (excludedForms)
-		{
+		if (excludedForms && !TryReadEngineData([&] {
 			excludedFormIds.reserve(excludedForms->arrayOfForms.size());
 			for (const auto* listedForm : excludedForms->arrayOfForms)
 			{
@@ -214,47 +256,56 @@ namespace papyrus_lootman
 					scriptAddedFormIds->begin(),
 					scriptAddedFormIds->end());
 			}
+		}))
+		{
+			// An incomplete exclusion list could send shipments down the regular transfer path.
+			return 0;
 		}
 
 		const bool sourceIsPlayer = src->IsPlayerRef();
 		const bool sourceIsDead = IsDeadForLooting(src);
 		MatchCache matchCache;
-		matchCache.results.reserve(inventoryList->data.size());
 		std::vector<BGSMod::Attachment::Mod*> modBuffer;
 		std::vector<InventoryFormTransferRequest> requests;
-		requests.reserve(inventoryList->data.size());
 		const auto requestInfoFlags = notifyMovedItems ? inventory_info_full : inventory_info_quest;
 
 		{
 			ReadLockGuard guard(inventoryList->rwLock);
+			std::uint32_t inventoryItemCount = 0;
+			if (!TryGetInventoryItemCountSafe(inventoryList, inventoryItemCount))
+			{
+				return 0;
+			}
+			matchCache.results.reserve(inventoryItemCount);
+			requests.reserve(inventoryItemCount);
+			std::vector<InventoryFormTransferRequest> itemRequests;
 			for (auto& item : inventoryList->data)
 			{
-				auto* form = item.object;
-				if (!form)
-				{
-					continue;
-				}
-
-				if (!IsPlayable(form) ||
-					!IsFormTypeMatchesItemType(form->GetFormType(), itemType) ||
-					IsExcludedByMiscSubtype(form, subType, looseModKeyword) ||
-					std::ranges::find(excludedFormIds, form->formID) != excludedFormIds.end())
+				TESBoundObject* form = nullptr;
+				bool eligible = false;
+				bool formIsFavorite = false;
+				if (!TryReadEngineData([&] {
+					form = item.object;
+					if (!form || !IsPlayable(form) ||
+						!IsFormTypeMatchesItemType(form->GetFormType(), itemType) ||
+						IsExcludedByMiscSubtype(form, subType, looseModKeyword) ||
+						std::ranges::find(excludedFormIds, form->formID) != excludedFormIds.end() ||
+						(sourceIsPlayer && form->formID == 0x0F))
+					{
+						return;
+					}
+					formIsFavorite = sourceIsPlayer && IsFavorite(form);
+					eligible = true;
+				}) || !eligible)
 				{
 					continue;
 				}
 
 				if (sourceIsPlayer)
 				{
-					if (form->formID == 0x0F)
-					{
-						continue;
-					}
-
-					const bool formIsFavorite = IsFavorite(form);
-					const bool hasFavoriteStack = HasInventoryFavoriteStack(item);
+					const bool hasFavoriteStack = formIsFavorite && HasInventoryFavoriteStack(item);
 					bool retainedFormFavorite = false;
-					std::vector<InventoryFormTransferRequest> itemRequests;
-					itemRequests.reserve(4);
+					itemRequests.clear();
 
 					std::uint32_t stackIndex = 0;
 					for (auto stack = item.stackData.get(); stack;)
@@ -272,7 +323,7 @@ namespace papyrus_lootman
 						{
 							REX::WARN(
 								"source=native component=inventory_transfer event=stack_skipped reason=stack_info_exception operation=transfer_inventory_items item={:08X}",
-								form->formID);
+								FormIDForLog(form));
 							continue;
 						}
 
@@ -308,7 +359,7 @@ namespace papyrus_lootman
 						{
 							REX::WARN(
 								"source=native component=inventory_transfer event=stack_skipped reason=protected_count_exception operation=transfer_inventory_items item={:08X}",
-								form->formID);
+								FormIDForLog(form));
 							continue;
 						}
 						const auto movableCount = stackInfo.totalCount - protectedCount;
@@ -318,17 +369,11 @@ namespace papyrus_lootman
 						}
 
 						float unitWeight = 0.0F;
-						if (capacity && capacity->enabled)
+						BSTSmartPointer<ExtraDataList> preservedExtra;
+						if (!TryPrepareStackTransfer(
+								*currentStack, form, movableCount, stackInfo.totalCount, preservedExtra, capacity, &unitWeight))
 						{
-							// Mirror the lootable path: extra-list contents are
-							// runtime-mutated engine data, so resolve the instance
-							// data behind an SEH guard instead of walking it raw.
-							TBO_InstanceData* instanceData = nullptr;
-							if (!TryGetInstanceDataSafe(currentStack->extra.get(), instanceData) ||
-							    !TryGetItemUnitWeightSafe(form, instanceData, unitWeight))
-							{
-								continue;
-							}
+							continue;
 						}
 
 						itemRequests.push_back(InventoryFormTransferRequest{
@@ -336,12 +381,7 @@ namespace papyrus_lootman
 							movableCount,
 							unitWeight,
 							currentStackIndex,
-							currentStack->extra,
-							ShouldPreserveStackExtraForTransfer(
-								form,
-								currentStack->extra.get(),
-								movableCount,
-								stackInfo.totalCount),
+							std::move(preservedExtra),
 							stackInfo,
 							notifyMovedItems ? GetInventoryItemDisplayNameSafe(item, form, currentStackIndex) : std::string{}
 						});
@@ -349,13 +389,12 @@ namespace papyrus_lootman
 
 					for (auto it = itemRequests.rbegin(); it != itemRequests.rend(); ++it)
 					{
-						requests.push_back(*it);
+						requests.push_back(std::move(*it));
 					}
 					continue;
 				}
 
-				std::vector<InventoryFormTransferRequest> itemRequests;
-				itemRequests.reserve(4);
+				itemRequests.clear();
 				std::uint32_t stackIndex = 0;
 				for (auto stack = item.stackData.get(); stack;)
 				{
@@ -372,7 +411,7 @@ namespace papyrus_lootman
 					{
 						REX::WARN(
 							"source=native component=inventory_transfer event=stack_skipped reason=stack_info_exception operation=transfer_inventory_items item={:08X}",
-							form->formID);
+							FormIDForLog(form));
 						continue;
 					}
 					bool includedQuestItem = false;
@@ -391,17 +430,11 @@ namespace papyrus_lootman
 					}
 
 					float unitWeight = 0.0F;
-					if (capacity && capacity->enabled)
+					BSTSmartPointer<ExtraDataList> preservedExtra;
+					if (!TryPrepareStackTransfer(
+							*currentStack, form, stackInfo.totalCount, stackInfo.totalCount, preservedExtra, capacity, &unitWeight))
 					{
-						// Mirror the lootable path: extra-list contents are
-						// runtime-mutated engine data, so resolve the instance
-						// data behind an SEH guard instead of walking it raw.
-						TBO_InstanceData* instanceData = nullptr;
-						if (!TryGetInstanceDataSafe(currentStack->extra.get(), instanceData) ||
-						    !TryGetItemUnitWeightSafe(form, instanceData, unitWeight))
-						{
-							continue;
-						}
+						continue;
 					}
 
 					itemRequests.push_back(InventoryFormTransferRequest{
@@ -409,12 +442,7 @@ namespace papyrus_lootman
 						stackInfo.totalCount,
 						unitWeight,
 						currentStackIndex,
-						currentStack->extra,
-						ShouldPreserveStackExtraForTransfer(
-							form,
-							currentStack->extra.get(),
-							stackInfo.totalCount,
-							stackInfo.totalCount),
+						std::move(preservedExtra),
 						stackInfo,
 						notifyMovedItems ? GetInventoryItemDisplayNameSafe(item, form, currentStackIndex) : std::string{}
 					});
@@ -422,7 +450,7 @@ namespace papyrus_lootman
 
 				for (auto it = itemRequests.rbegin(); it != itemRequests.rend(); ++it)
 				{
-					requests.push_back(*it);
+					requests.push_back(std::move(*it));
 				}
 			}
 		}
@@ -448,7 +476,7 @@ namespace papyrus_lootman
 
 			auto remaining = request.count;
 			bool transferFailed = false;
-			if (request.preserveStackExtra)
+			if (request.extra)
 			{
 				if (!TryMoveInventoryItemPreservingStackExtraSafe(
 						src,
@@ -460,9 +488,9 @@ namespace papyrus_lootman
 				{
 					REX::WARN(
 						"source=native component=inventory_transfer event=transfer_failed reason=instance_preserving_transfer_failed operation=transfer_inventory_items src={:08X} dest={:08X} item={:08X} count={} stack={}",
-						src->formID,
-						dest->formID,
-						request.object->formID,
+						FormIDForLog(src),
+						FormIDForLog(dest),
+						FormIDForLog(request.object),
 						request.count,
 						request.stackIndex ? static_cast<std::int32_t>(*request.stackIndex) : -1);
 					transferFailed = true;
@@ -472,7 +500,7 @@ namespace papyrus_lootman
 					remaining = 0;
 				}
 			}
-			while (remaining > 0 && !request.preserveStackExtra)
+			while (remaining > 0 && !request.extra)
 			{
 				const auto chunk = std::min<std::int32_t>(remaining, 65535);
 				if (!TryMoveInventoryItemSafe(
@@ -484,9 +512,9 @@ namespace papyrus_lootman
 				{
 					REX::WARN(
 						"source=native component=inventory_transfer event=transfer_failed reason=move_failed operation=transfer_inventory_items src={:08X} dest={:08X} item={:08X} remaining={} stack={}",
-						src->formID,
-						dest->formID,
-						request.object->formID,
+						FormIDForLog(src),
+						FormIDForLog(dest),
+						FormIDForLog(request.object),
 						remaining,
 						request.stackIndex ? static_cast<std::int32_t>(*request.stackIndex) : -1);
 					break;
@@ -501,12 +529,15 @@ namespace papyrus_lootman
 
 			std::int32_t srcAfter = 0;
 			std::int32_t destAfter = 0;
-			const bool gotSrcAfter = TryGetReferenceItemCountSafe(src, request.object, srcAfter);
 			const bool gotDestAfter = TryGetReferenceItemCountSafe(dest, request.object, destAfter);
-			const bool observedSourceReduction =
-				gotSrcBefore && gotSrcAfter && srcAfter < srcBefore;
 			const bool observedDestIncrease =
 				gotDestBefore && gotDestAfter && destAfter > destBefore;
+			// A confirmed destination increase already determines the observed count.
+			// Keep source verification for fallback and failure diagnostics.
+			const bool gotSrcAfter = (movedCount <= 0 || !observedDestIncrease) &&
+				TryGetReferenceItemCountSafe(src, request.object, srcAfter);
+			const bool observedSourceReduction =
+				gotSrcBefore && gotSrcAfter && srcAfter < srcBefore;
 			const bool countUnavailable =
 				!gotSrcBefore && !gotSrcAfter && !gotDestBefore && !gotDestAfter;
 
@@ -525,7 +556,10 @@ namespace papyrus_lootman
 					movedCount);
 				if (capacity)
 				{
-					capacity->Accept(acceptedWeight);
+					const float chargedWeight = (capacity->enabled && observedMovedCount < request.count) ?
+						request.unitWeight * static_cast<float>(observedMovedCount) :
+						acceptedWeight;
+					capacity->Accept(chargedWeight);
 				}
 				if (notifyMovedItems)
 				{
@@ -543,7 +577,7 @@ namespace papyrus_lootman
 			{
 				REX::WARN(
 					"source=native component=inventory_transfer event=transfer_verification_failed reason=no_observed_transfer operation=transfer_inventory_items item={:08X} requested_count={} src_before={} src_after={} dest_before={} dest_after={} got_src_before={} got_src_after={} got_dest_before={} got_dest_after={}",
-					request.object->formID,
+					FormIDForLog(request.object),
 					request.count,
 					srcBefore,
 					srcAfter,
@@ -568,7 +602,11 @@ namespace papyrus_lootman
 		LootPassBudget* passBudget,
 		MatchCache* sharedMatchCache)
 	{
-		if (!src || !dest || src == dest || itemType > all_item)
+		if (!src || !dest || src == dest || itemType == 0 || itemType > all_item)
+		{
+			return 0;
+		}
+		if (capacity && !capacity->CanAcceptAny())
 		{
 			return 0;
 		}
@@ -603,15 +641,10 @@ namespace papyrus_lootman
 		// computed for this container. Cache keys are (rule, formID), so they do not depend on the
 		// container and sharing them across containers is safe.
 		MatchCache localMatchCache;
-		if (!sharedMatchCache)
-		{
-			localMatchCache.results.reserve(inventoryList->data.size() * 2);
-		}
 		MatchCache& matchCache = sharedMatchCache ? *sharedMatchCache : localMatchCache;
 		std::vector<BGSMod::Attachment::Mod*> modBuffer;
 		modBuffer.reserve(8);
 		std::vector<InventoryTransferRequest> requests;
-		requests.reserve(inventoryList->data.size());
 		const bool notifyMovedItems = ShouldNotifyLootDestination(dest);
 
 		{
@@ -624,8 +657,14 @@ namespace papyrus_lootman
 			std::uint32_t inventoryItemCount = 0;
 			if (!TryGetInventoryItemCountSafe(inventoryList, inventoryItemCount))
 			{
-				inventoryItemCount = 0;
+				return 0;
 			}
+			if (!sharedMatchCache)
+			{
+				localMatchCache.results.reserve(static_cast<std::size_t>(inventoryItemCount) * 2);
+			}
+			requests.reserve(inventoryItemCount);
+			std::vector<InventoryTransferRequest> itemRequests;
 			for (std::uint32_t itemIndex = 0; itemIndex < inventoryItemCount; ++itemIndex)
 			{
 				if (passBudget && passBudget->ShouldStop())
@@ -675,7 +714,7 @@ namespace papyrus_lootman
 					continue;
 				}
 
-				std::vector<InventoryTransferRequest> itemRequests;
+				itemRequests.clear();
 				std::uint32_t stackIndex = 0;
 				for (auto stack = firstStack; stack;)
 				{
@@ -693,26 +732,11 @@ namespace papyrus_lootman
 					++stackIndex;
 
 					InventoryItemInfo stackInfo{};
-					BSTSmartPointer<ExtraDataList> stackExtra;
-					if (TryGetInventoryStackInfoSafe(
-							*currentStack,
-							modBuffer,
-							inventory_info_full,
-							stackInfo))
-					{
-						// The guarded full-info read already walked this stack, so copying its
-						// extra pointer raw cannot fault.
-						stackExtra = currentStack->extra;
-					}
-					// The stack-info read above already faulted on this stack; every further read of
-					// the same memory must stay behind an SEH guard too (BuildFallbackStackInfo and
-					// the extra copy dereference the same suspect stack).
-					else if (!TryBuildFallbackStackInfoSafe(*currentStack, stackInfo) ||
-					         !TryGetStackExtraSafe(*currentStack, stackExtra))
+					if (!TryGetInventoryStackInfoSafe(*currentStack, modBuffer, inventory_info_full, stackInfo))
 					{
 						REX::WARN(
 							"source=native component=inventory_transfer event=stack_skipped reason=stack_info_exception operation=transfer_lootable_inventory_items item={:08X}",
-							form->formID);
+							FormIDForLog(form));
 						continue;
 					}
 
@@ -737,30 +761,22 @@ namespace papyrus_lootman
 					}
 
 					float unitWeight = 0.0F;
-					if (capacity && capacity->enabled)
-					{
-						TBO_InstanceData* instanceData = nullptr;
-						if (!TryGetInstanceDataSafe(stackExtra.get(), instanceData) ||
-						    !TryGetItemUnitWeightSafe(form, instanceData, unitWeight))
-						{
-							continue;
-						}
-					}
-
+					BSTSmartPointer<ExtraDataList> preservedExtra;
 					const auto preservationStackCount = stackInfo.totalCount > 0 ?
 						stackInfo.totalCount :
 						resolvedCount;
+					if (!TryPrepareStackTransfer(
+							*currentStack, form, resolvedCount, preservationStackCount, preservedExtra, capacity, &unitWeight))
+					{
+						continue;
+					}
+
 					itemRequests.push_back(InventoryTransferRequest{
 						form,
 						currentStackIndex,
 						resolvedCount,
 						unitWeight,
-						stackExtra,
-						ShouldPreserveStackExtraForTransfer(
-							form,
-							stackExtra.get(),
-							resolvedCount,
-							preservationStackCount),
+						std::move(preservedExtra),
 						stackInfo,
 						notifyMovedItems ?
 							GetInventoryItemDisplayNameSafe(inventoryList->data[itemIndex], form, currentStackIndex) :
@@ -778,7 +794,7 @@ namespace papyrus_lootman
 		std::int32_t movedStacks = 0;
 		// Never consult the sticky ShouldStop() here: the scan above often trips it, and re-checking it
 		// would discard an already-collected, already-eligible request list, leaving the container
-		// permanently unlooted across repeated passes. Each applied request still costs four item-count
+		// permanently unlooted across repeated passes. Each applied request still costs multiple item-count
 		// reads and a move, so a container with hundreds of eligible stacks could overrun the pass
 		// ceiling by far. Keep applying until kMinApplyStacks stacks have actually moved, so every pass
 		// makes progress on this container, then stop once the non-sticky IsPastCeiling() reports the
@@ -815,7 +831,7 @@ namespace papyrus_lootman
 			bool transferFailed = false;
 			auto moveRequest = [&]()
 			{
-				if (request.preserveStackExtra)
+				if (request.extra)
 				{
 					if (!TryMoveInventoryItemPreservingStackExtraSafe(
 							src,
@@ -827,9 +843,9 @@ namespace papyrus_lootman
 					{
 						REX::WARN(
 							"source=native component=inventory_transfer event=transfer_failed reason=instance_preserving_transfer_failed operation=transfer_lootable_inventory_items src={:08X} dest={:08X} item={:08X} count={} stack={}",
-							src->formID,
-							dest->formID,
-							request.object->formID,
+							FormIDForLog(src),
+							FormIDForLog(dest),
+							FormIDForLog(request.object),
 							request.count,
 							request.stackIndex);
 						transferFailed = true;
@@ -842,7 +858,7 @@ namespace papyrus_lootman
 				// Likewise no pass-budget check inside the chunk loop: abandoning a stack midway through its
 				// own chunked move only splits one already-approved transfer, and the loop is bounded by
 				// `remaining` (each iteration moves up to 65535 or breaks on failure).
-				while (remaining > 0 && !request.preserveStackExtra)
+				while (remaining > 0 && !request.extra)
 				{
 					const auto chunk = std::min<std::int32_t>(remaining, 65535);
 					if (!TryMoveInventoryItemSafe(
@@ -854,9 +870,9 @@ namespace papyrus_lootman
 					{
 						REX::WARN(
 							"source=native component=inventory_transfer event=transfer_failed reason=move_failed operation=transfer_lootable_inventory_items src={:08X} dest={:08X} item={:08X} remaining={} stack={}",
-							src->formID,
-							dest->formID,
-							request.object->formID,
+							FormIDForLog(src),
+							FormIDForLog(dest),
+							FormIDForLog(request.object),
 							remaining,
 							request.stackIndex);
 						break;
@@ -881,12 +897,15 @@ namespace papyrus_lootman
 
 			std::int32_t srcAfter = 0;
 			std::int32_t destAfter = 0;
-			const bool gotSrcAfter = TryGetReferenceItemCountSafe(src, request.object, srcAfter);
 			const bool gotDestAfter = TryGetReferenceItemCountSafe(dest, request.object, destAfter);
-			const bool observedSourceReduction =
-				gotSrcBefore && gotSrcAfter && srcAfter < srcBefore;
 			const bool observedDestIncrease =
 				gotDestBefore && gotDestAfter && destAfter > destBefore;
+			// A confirmed destination increase already determines the observed count.
+			// Keep source verification for fallback and failure diagnostics.
+			const bool gotSrcAfter = (movedCount <= 0 || !observedDestIncrease) &&
+				TryGetReferenceItemCountSafe(src, request.object, srcAfter);
+			const bool observedSourceReduction =
+				gotSrcBefore && gotSrcAfter && srcAfter < srcBefore;
 			const bool countUnavailable =
 				!gotSrcBefore && !gotSrcAfter && !gotDestBefore && !gotDestAfter;
 
@@ -930,7 +949,7 @@ namespace papyrus_lootman
 			{
 				REX::WARN(
 					"source=native component=inventory_transfer event=transfer_verification_failed reason=no_observed_transfer operation=transfer_lootable_inventory_items item={:08X} requested_count={} src_before={} src_after={} dest_before={} dest_after={} got_src_before={} got_src_after={} got_dest_before={} got_dest_after={}",
-					request.object->formID,
+					FormIDForLog(request.object),
 					request.count,
 					srcBefore,
 					srcAfter,
@@ -962,6 +981,11 @@ namespace papyrus_lootman
 		bool suppressPlayerMessages,
 		BGSListForm* excludedForms)
 	{
+		if (itemType == 0)
+		{
+			return 0;
+		}
+
 		// Read enable_carry_weight_limit once so the lock decision and the capacity
 		// context's enabled state cannot disagree when the MCM flips the property
 		// between the two reads mid-transfer.
@@ -972,8 +996,10 @@ namespace papyrus_lootman
 			capacityGuard = std::unique_lock<std::mutex>(lootCapacityLock);
 		}
 		auto capacity = BuildDirectTransferCapacityContext(dest, trackCapacity);
-		const bool notifyMovedItems = dest && dest->IsPlayerRef() && !suppressPlayerMessages;
-		if (dest && dest->IsPlayerRef())
+		const bool destinationIsPlayer = dest && dest->IsPlayerRef();
+		const bool notifyMovedItems = destinationIsPlayer &&
+			!suppressPlayerMessages && injection_data::HasNotifyFilters();
+		if (destinationIsPlayer)
 		{
 			PlayerCharacter::ScopedInventoryChangeMessageContext context(true, false);
 			return TransferInventoryItemsImpl(
@@ -1062,16 +1088,21 @@ namespace papyrus_lootman
 				ReadLockGuard guard(inventoryList->rwLock);
 				for (auto& inventoryItem : inventoryList->data)
 				{
-					if (!inventoryItem.object || inventoryItem.object->formID != object->formID)
+					bool matches = false;
+					if (!TryReadEngineData([&] {
+						matches = inventoryItem.object && inventoryItem.object->formID == object->formID;
+					}) || !matches)
 					{
 						continue;
 					}
 
-					const bool formIsFavorite = IsFavorite(object);
-					const bool hasFavoriteStack = HasInventoryFavoriteStack(inventoryItem);
+					bool formIsFavorite = false;
+					if (!TryReadEngineData([&] { formIsFavorite = IsFavorite(object); }))
+					{
+						return;
+					}
+					const bool hasFavoriteStack = formIsFavorite && HasInventoryFavoriteStack(inventoryItem);
 					bool retainedFormFavorite = false;
-					std::vector<InventoryFormTransferRequest> itemRequests;
-					itemRequests.reserve(4);
 
 					std::uint32_t stackIndex = 0;
 					for (auto stack = inventoryItem.stackData.get(); stack && remainingRequested > 0;)
@@ -1089,7 +1120,7 @@ namespace papyrus_lootman
 						{
 							REX::WARN(
 								"source=native component=inventory_transfer event=stack_skipped reason=stack_info_exception operation=move_inventory_item item={:08X}",
-								object->formID);
+								FormIDForLog(object));
 							continue;
 						}
 						if (stackInfo.totalCount <= 0)
@@ -1115,7 +1146,7 @@ namespace papyrus_lootman
 						{
 							REX::WARN(
 								"source=native component=inventory_transfer event=stack_skipped reason=protected_count_exception operation=move_inventory_item item={:08X}",
-								object->formID);
+								FormIDForLog(object));
 							continue;
 						}
 						const auto movableCount = stackInfo.totalCount - protectedCount;
@@ -1125,25 +1156,21 @@ namespace papyrus_lootman
 						}
 
 						const auto requestCount = std::min(movableCount, remainingRequested);
-						itemRequests.push_back(InventoryFormTransferRequest{
+						BSTSmartPointer<ExtraDataList> preservedExtra;
+						if (!TryPrepareStackTransfer(*currentStack, object, requestCount, stackInfo.totalCount, preservedExtra))
+						{
+							continue;
+						}
+						requests.push_back(InventoryFormTransferRequest{
 							object,
 							requestCount,
 							0.0F,
 							currentStackIndex,
-							currentStack->extra,
-							ShouldPreserveStackExtraForTransfer(
-								object,
-								currentStack->extra.get(),
-								requestCount,
-								stackInfo.totalCount)
+							std::move(preservedExtra)
 						});
 						remainingRequested -= requestCount;
 					}
 
-					for (auto it = itemRequests.rbegin(); it != itemRequests.rend(); ++it)
-					{
-						requests.push_back(*it);
-					}
 					break;
 				}
 			}
@@ -1162,13 +1189,14 @@ namespace papyrus_lootman
 				ReadLockGuard guard(inventoryList->rwLock);
 				for (auto& inventoryItem : inventoryList->data)
 				{
-					if (!inventoryItem.object || inventoryItem.object->formID != object->formID)
+					bool matches = false;
+					if (!TryReadEngineData([&] {
+						matches = inventoryItem.object && inventoryItem.object->formID == object->formID;
+					}) || !matches)
 					{
 						continue;
 					}
 
-					std::vector<InventoryFormTransferRequest> itemRequests;
-					itemRequests.reserve(4);
 					std::uint32_t stackIndex = 0;
 					for (auto stack = inventoryItem.stackData.get(); stack && remainingRequested > 0;)
 					{
@@ -1181,55 +1209,34 @@ namespace papyrus_lootman
 						++stackIndex;
 
 						InventoryItemInfo stackInfo{};
-						std::int32_t stackCount = 0;
-						BSTSmartPointer<ExtraDataList> stackExtra;
-						if (TryGetInventoryStackInfoSafe(*currentStack, modBuffer, inventory_info_basic, stackInfo))
+						if (!TryGetInventoryStackInfoSafe(*currentStack, modBuffer, inventory_info_basic, stackInfo))
 						{
-							stackCount = stackInfo.totalCount;
-							// The guarded info read already walked this stack, so copying its extra
-							// pointer raw cannot fault.
-							stackExtra = currentStack->extra;
+							REX::WARN(
+								"source=native component=inventory_transfer event=stack_skipped reason=stack_info_exception operation=move_inventory_item item={:08X}",
+								FormIDForLog(object));
+							continue;
 						}
-						else
-						{
-							// The info read above already faulted on this stack; the count and extra
-							// reads touch the same suspect memory, so keep them behind SEH guards too.
-							InventoryItemInfo fallbackInfo{};
-							if (!TryBuildFallbackStackInfoSafe(*currentStack, fallbackInfo) ||
-							    !TryGetStackExtraSafe(*currentStack, stackExtra))
-							{
-								REX::WARN(
-									"source=native component=inventory_transfer event=stack_skipped reason=stack_info_exception operation=move_inventory_item item={:08X}",
-									object->formID);
-								continue;
-							}
-							stackCount = fallbackInfo.totalCount;
-						}
-						if (stackCount <= 0)
+						if (stackInfo.totalCount <= 0)
 						{
 							continue;
 						}
 
-						const auto requestCount = std::min(stackCount, remainingRequested);
-						itemRequests.push_back(InventoryFormTransferRequest{
+						const auto requestCount = std::min(stackInfo.totalCount, remainingRequested);
+						BSTSmartPointer<ExtraDataList> preservedExtra;
+						if (!TryPrepareStackTransfer(*currentStack, object, requestCount, stackInfo.totalCount, preservedExtra))
+						{
+							continue;
+						}
+						requests.push_back(InventoryFormTransferRequest{
 							object,
 							requestCount,
 							0.0F,
 							currentStackIndex,
-							stackExtra,
-							ShouldPreserveStackExtraForTransfer(
-								object,
-								stackExtra.get(),
-								requestCount,
-								stackCount)
+							std::move(preservedExtra)
 						});
 						remainingRequested -= requestCount;
 					}
 
-					for (auto it = itemRequests.rbegin(); it != itemRequests.rend(); ++it)
-					{
-						requests.push_back(*it);
-					}
 					break;
 				}
 			}
@@ -1242,10 +1249,12 @@ namespace papyrus_lootman
 
 		auto move = [&]()
 		{
-			for (const auto& request : requests)
+			// Removing a stack shifts only higher indices, which are already processed.
+			for (auto it = requests.rbegin(); it != requests.rend(); ++it)
 			{
+				const auto& request = *it;
 				auto remaining = request.count;
-				if (request.preserveStackExtra)
+				if (request.extra)
 				{
 					if (!TryMoveInventoryItemPreservingStackExtraSafe(
 							src,
@@ -1257,9 +1266,9 @@ namespace papyrus_lootman
 					{
 						REX::WARN(
 							"source=native component=inventory_transfer event=transfer_failed reason=instance_preserving_transfer_failed operation=move_inventory_item src={:08X} dest={:08X} item={:08X} count={} stack={}",
-							src->formID,
-							dest->formID,
-							request.object->formID,
+							FormIDForLog(src),
+							FormIDForLog(dest),
+							FormIDForLog(request.object),
 							request.count,
 							request.stackIndex ? static_cast<std::int32_t>(*request.stackIndex) : -1);
 						remaining = request.count;
@@ -1269,7 +1278,7 @@ namespace papyrus_lootman
 						remaining = 0;
 					}
 				}
-				while (remaining > 0 && !request.preserveStackExtra)
+				while (remaining > 0 && !request.extra)
 				{
 					const auto chunk = std::min<std::int32_t>(remaining, 65535);
 					if (!TryMoveInventoryItemSafe(
@@ -1281,9 +1290,9 @@ namespace papyrus_lootman
 					{
 						REX::WARN(
 							"source=native component=inventory_transfer event=transfer_failed reason=move_failed operation=move_inventory_item src={:08X} dest={:08X} item={:08X} remaining={} stack={}",
-							src->formID,
-							dest->formID,
-							item->formID,
+							FormIDForLog(src),
+							FormIDForLog(dest),
+							FormIDForLog(item),
 							remaining,
 							request.stackIndex ? static_cast<std::int32_t>(*request.stackIndex) : -1);
 						return;
@@ -1312,7 +1321,7 @@ namespace papyrus_lootman
 		bool silent)
 	{
 		const auto startedAt = Clock::now();
-		if (!src || !dest || src == dest || itemType > all_item)
+		if (!src || !dest || src == dest || itemType == 0 || itemType > all_item)
 		{
 			return;
 		}
@@ -1332,8 +1341,8 @@ namespace papyrus_lootman
 		{
 			REX::DEBUG(
 				"source=native component=inventory_transfer event=move_inventory_items_summary src={:08X} dest={:08X} item_type={} sub_type={} moved={} elapsed_ms={:.3f}",
-				src->formID,
-				dest->formID,
+				FormIDForLog(src),
+				FormIDForLog(dest),
 				itemType,
 				subType,
 				movedItems,

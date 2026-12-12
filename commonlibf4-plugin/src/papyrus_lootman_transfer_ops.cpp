@@ -1,4 +1,5 @@
 #include "papyrus_lootman_internal.h"
+#include "papyrus_lootman_extra_data.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -53,20 +54,20 @@ namespace papyrus_lootman
 
 	std::int32_t GetWorldReferenceItemCount(TESObjectREFR* ref)
 	{
-		auto* extraList = ref ? ref->extraList.get() : nullptr;
-		if (!extraList)
+		if (!ref)
 		{
-			return ref ? 1 : 0;
+			return 0;
 		}
-
-		auto* extraCount = static_cast<ExtraCountData*>(
-			extraList->GetByType(EXTRA_DATA_TYPE::kCount));
-		if (!extraCount || extraCount->count == 0)
-		{
-			return 1;
-		}
-
-		return static_cast<std::int32_t>(extraCount->count);
+		std::int32_t count = 1;
+		const bool ok = TryReadEngineData([&] {
+			auto* list = ref->extraList.get();
+			auto* extra = list ? GetExtra<ExtraCountData>(*list) : nullptr;
+			if (extra && extra->count != 0)
+			{
+				count = extra->count;
+			}
+		});
+		return ok ? count : 0;
 	}
 
 	bool TryAddWorldReferenceToContainerSafe(TESObjectREFR* dest, TESObjectREFR* ref, std::int32_t count)
@@ -284,44 +285,7 @@ namespace papyrus_lootman
 		return ExecuteSehCallSafe(&InvokeRemoveScrapSourceCall, &context);
 	}
 
-	struct TransferExtraPresenceCallContext
-	{
-		ExtraDataList* extra = nullptr;
-		bool hasObjectInstance = false;
-		bool hasInstanceData = false;
-	};
-
-	void InvokeTransferExtraPresenceCall(void* opaque)
-	{
-		auto* context = static_cast<TransferExtraPresenceCallContext*>(opaque);
-		if (!context->extra)
-		{
-			return;
-		}
-
-		context->hasObjectInstance = context->extra->HasType(EXTRA_DATA_TYPE::kObjectInstance);
-		context->hasInstanceData = context->extra->HasType(EXTRA_DATA_TYPE::kInstanceData);
-	}
-
-	bool TryHasTransferRelevantExtraSafe(ExtraDataList* extra, bool& outResult)
-	{
-		outResult = false;
-		if (!extra)
-		{
-			return true;
-		}
-
-		TransferExtraPresenceCallContext context{ extra };
-		if (!ExecuteSehCallSafe(&InvokeTransferExtraPresenceCall, &context))
-		{
-			return false;
-		}
-
-		outResult = context.hasObjectInstance || context.hasInstanceData;
-		return true;
-	}
-
-	bool ShouldPreserveStackExtraForTransfer(
+	std::optional<bool> ShouldPreserveStackExtraForTransfer(
 		TESBoundObject* object,
 		ExtraDataList* extra,
 		std::int32_t movingCount,
@@ -332,14 +296,25 @@ namespace papyrus_lootman
 			return false;
 		}
 
-		const auto formType = object->GetFormType();
-		if (formType != ENUM_FORM_ID::kWEAP && formType != ENUM_FORM_ID::kARMO)
+		if (!extra)
 		{
 			return false;
 		}
-
-		bool hasRelevantExtra = false;
-		return TryHasTransferRelevantExtraSafe(extra, hasRelevantExtra) && hasRelevantExtra;
+		bool preserve = false;
+		if (!TryReadEngineData([&] {
+			const auto type = object->GetFormType();
+			if (type == ENUM_FORM_ID::kWEAP || type == ENUM_FORM_ID::kARMO)
+			{
+				preserve = ReadExtraData(*extra, [](const BaseExtraList& data) {
+					return data.HasType(EXTRA_DATA_TYPE::kObjectInstance) ||
+						data.HasType(EXTRA_DATA_TYPE::kInstanceData);
+				});
+			}
+		}))
+		{
+			return std::nullopt;
+		}
+		return preserve;
 	}
 
 	bool TryMoveInventoryItemPreservingStackExtraSafe(
@@ -385,27 +360,27 @@ namespace papyrus_lootman
 				{
 					REX::WARN(
 						"source=native component=inventory_transfer event=instance_preserving_move_rolled_back reason=dest_add_failed src={:08X} dest={:08X} item={:08X} count={} stack={}",
-						src->formID,
-						dest->formID,
-						object->formID,
+						FormIDForLog(src),
+						FormIDForLog(dest),
+						FormIDForLog(object),
 						count,
 						stackIndex ? static_cast<std::int32_t>(*stackIndex) : -1);
 					return false;
 				}
 				REX::WARN(
 					"source=native component=inventory_transfer event=instance_preserving_move_unrecoverable reason=dest_add_and_source_restore_failed src={:08X} dest={:08X} item={:08X} count={} stack={}",
-					src->formID,
-					dest->formID,
-					object->formID,
+					FormIDForLog(src),
+					FormIDForLog(dest),
+					FormIDForLog(object),
 					count,
 					stackIndex ? static_cast<std::int32_t>(*stackIndex) : -1);
 				return false;
 			}
 			REX::WARN(
 				"source=native component=inventory_transfer event=instance_preserving_move_unrecoverable reason=dest_add_outcome_unknown src={:08X} dest={:08X} item={:08X} count={} stack={}",
-				src->formID,
-				dest->formID,
-				object->formID,
+				FormIDForLog(src),
+				FormIDForLog(dest),
+				FormIDForLog(object),
 				count,
 				stackIndex ? static_cast<std::int32_t>(*stackIndex) : -1);
 			return false;

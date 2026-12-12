@@ -17,6 +17,10 @@
 #include <variant>
 #include <vector>
 
+#if defined(_MSC_VER)
+#	include <excpt.h>
+#endif
+
 #include <RE/Fallout.h>
 #include <RE/B/BSScriptUtil.h>
 
@@ -123,6 +127,7 @@ namespace papyrus_lootman
 		float projectedWeight = 0.0F;
 		float limit = 0.0F;
 
+		bool CanAcceptAny() const;
 		bool CanAccept(float unitWeight, std::int32_t count, float& outWeight) const;
 		void Accept(float weight);
 	};
@@ -212,6 +217,28 @@ namespace papyrus_lootman
 	double ElapsedMilliseconds(const Clock::time_point& startedAt);
 	int SehFilterRecoverable(unsigned long code);
 	bool ExecuteSehCallSafe(SehCall call, void* context);
+
+	// For callers without an enclosing probe. Neither this frame nor the callback
+	// may own resources that need C++ unwinding.
+	template <class Probe>
+	bool TryReadEngineData(const Probe& probe)
+	{
+#if defined(_MSC_VER)
+		__try
+		{
+			probe();
+			return true;
+		}
+		__except (SehFilterRecoverable(GetExceptionCode()))
+		{
+			return false;
+		}
+#else
+		probe();
+		return true;
+#endif
+	}
+
 	RE::TESObjectREFR* TryFindNearestValidWorkshop(RE::TESObjectREFR* ref);
 	bool GetMods(
 		RE::ExtraDataList* extraDataList,
@@ -322,6 +349,7 @@ namespace papyrus_lootman
 		bool& outMatched);
 	const char* GetFormEditorIDOrEmpty(const RE::TESForm* form);
 	std::string GetFormName(RE::TESForm* form);
+	RE::TESFormID FormIDForLog(const RE::TESForm* form);
 	std::string GetFormTypeName(RE::ENUM_FORM_ID formType);
 	// Collapse control/whitespace runs and neutralize quotes in attacker-influenced free text (form
 	// display names, Papyrus-supplied prefixes) before it is interpolated into structured key="..."
@@ -333,7 +361,6 @@ namespace papyrus_lootman
 	BOOK GetBOOKType(const RE::TESForm* form);
 	MISC GetMISCType(const RE::TESForm* form);
 	WEAP GetWEAPType(const RE::TESForm* form);
-	InventoryItemInfo BuildFallbackStackInfo(const RE::BGSInventoryItem::Stack& stack);
 	bool TryGetInventoryItemInfoSafe(
 		const RE::BGSInventoryItem& item,
 		std::vector<RE::BGSMod::Attachment::Mod*>& buffer,
@@ -354,7 +381,6 @@ namespace papyrus_lootman
 		RE::BGSInventoryItem::Stack*& outFirstStack);
 	bool TryGetFormTypeSafe(const RE::TESForm* form, RE::ENUM_FORM_ID& outFormType);
 	bool TryGetNextStackSafe(RE::BGSInventoryItem::Stack* stack, RE::BGSInventoryItem::Stack*& outNext);
-	bool TryBuildFallbackStackInfoSafe(const RE::BGSInventoryItem::Stack& stack, InventoryItemInfo& outInfo);
 	bool TryIsLootableInventoryItemSafe(
 		const RE::TESForm* form,
 		const InventoryItemInfo& info,
@@ -427,7 +453,7 @@ namespace papyrus_lootman
 		RE::TESBoundObject* object,
 		std::int32_t count,
 		std::optional<std::uint32_t> stackIndex);
-	bool ShouldPreserveStackExtraForTransfer(
+	std::optional<bool> ShouldPreserveStackExtraForTransfer(
 		RE::TESBoundObject* object,
 		RE::ExtraDataList* extra,
 		std::int32_t movingCount,
@@ -732,7 +758,7 @@ namespace RE::BSScript::detail
 	// is NativeFunction::MarshallAndDispatch's unqualified PackVariable(retVal, ...), which resolves to
 	// RE::BSScript::PackVariable (not detail::) and hits the default object-pointer overload whose
 	// CreateObject call is the broken-vtable hazard (#3) crash. So: never bind a native method that
-	// returns a scalar TESForm*/TESObjectREFR*/TESForm-derived pointer — return std::vector<T*> (even a
+	// returns a scalar TESForm*/TESObjectREFR*/TESForm-derived pointer. Return std::vector<T*> (even a
 	// single element) or pack manually via PackFormSafe/PackObjectReferenceSafe.
 	//
 	// Keep these specializations visible to the Register() translation unit so they are in scope before

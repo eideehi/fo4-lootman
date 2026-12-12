@@ -96,6 +96,11 @@ Event OnQuestShutdown()
 EndEvent
 
 Event OnTimer(int aiTimerId)
+    ; Move and scrap requests wait for the menu to close. The quest can stop in between.
+    If (properties.IsNotInstalled || properties.IsNotInitialized || properties.IsUninstalled)
+        SetUtilityBusy(false)
+        Return
+    EndIf
     If (aiTimerId == TIMER_MOVE_ITEMS)
         MoveItemsInternal()
     ElseIf (aiTimerId == TIMER_SCRAP_ITEMS)
@@ -103,8 +108,10 @@ Event OnTimer(int aiTimerId)
     EndIf
 
     Utility.Wait(0.5)
-    system.ShowMessageImmediate(system.MESSAGE_UTILITY_PROCESS_COMPLETE)
     SetUtilityBusy(false)
+    If (!properties.IsUninstalled)
+        system.ShowMessageImmediate(system.MESSAGE_UTILITY_PROCESS_COMPLETE)
+    EndIf
 EndEvent
 
 Function Initialize()
@@ -294,7 +301,9 @@ Function MoveItemsInternal()
         type = properties.ITEM_TYPE_KEYM
     EndIf
 
-    LTMN2:Utils.MoveInventoryItems(fromInventory, toInventory, type, sub)
+    If (!properties.IsUninstalled)
+        LTMN2:Utils.MoveInventoryItems(fromInventory, toInventory, type, sub)
+    EndIf
 EndFunction
 
 Function ScrapItems()
@@ -333,7 +342,9 @@ Function ScrapItemsInternal()
         type = properties.ITEM_TYPE_MISC
     EndIf
 
-    LTMN2:Utils.ScrapInventoryItems(fromInventory, type)
+    If (!properties.IsUninstalled)
+        LTMN2:Utils.ScrapInventoryItems(fromInventory, type)
+    EndIf
 EndFunction
 
 Function Install()
@@ -345,6 +356,9 @@ EndFunction
 
 Function Uninstall()
     If (properties.IsInstalled)
+        CancelTimer(TIMER_MOVE_ITEMS)
+        CancelTimer(TIMER_SCRAP_ITEMS)
+        SetUtilityBusy(false)
         system.Uninstall()
         self.Stop()
         MCM.RefreshMenu()

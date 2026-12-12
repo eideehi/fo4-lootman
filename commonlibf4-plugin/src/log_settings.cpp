@@ -96,13 +96,13 @@ namespace log_settings
 		}
 	}
 
-	bool ReadLogLevel(const std::filesystem::path& path, std::int32_t& logLevel)
+	void ReadSettings(const std::filesystem::path& path, std::int32_t& logLevel, bool& enableRuntimeProbe)
 	{
 		std::ifstream ifs(path);
 		if (!ifs.is_open())
 		{
-			REX::WARN("source=native component=log_settings event=config_open_failed path=\"{}\"", path.string());
-			return false;
+			REX::WARN("source=native component=log_settings event=config_open_failed path=\"{}\"", utility::PathForLog(path));
+			return;
 		}
 
 		nlohmann::json src;
@@ -110,38 +110,49 @@ namespace log_settings
 		{
 			src = nlohmann::json::parse(ifs);
 		}
-		catch (const nlohmann::json::parse_error& e)
+		catch (const nlohmann::json::exception& e)
 		{
 			REX::WARN(
 				"source=native component=log_settings event=config_parse_failed path=\"{}\" reason=\"{}\"",
-				path.string(),
+				utility::PathForLog(path),
 				utility::SanitizeLogText(e.what()));
-			return false;
+			return;
 		}
 
 		if (!src.is_object())
 		{
-			REX::WARN("source=native component=log_settings event=config_root_invalid path=\"{}\"", path.string());
-			return false;
+			REX::WARN("source=native component=log_settings event=config_root_invalid path=\"{}\"", utility::PathForLog(path));
+			return;
+		}
+
+		// The two settings are independent. An absent or invalid log level must not disable a valid probe.
+		const auto diagnosticsIt = src.find("diagnostics");
+		if (diagnosticsIt != src.end() && diagnosticsIt->is_object())
+		{
+			const auto probeIt = diagnosticsIt->find("runtimeProbe");
+			if (probeIt != diagnosticsIt->end() && probeIt->is_boolean())
+			{
+				enableRuntimeProbe = probeIt->get<bool>();
+			}
 		}
 
 		const auto logIt = src.find("log");
 		if (logIt == src.end())
 		{
-			return false;
+			return;
 		}
 		if (!logIt->is_object())
 		{
 			REX::WARN(
 				"source=native component=log_settings event=config_entry_invalid path=\"{}\" entry=log expected=object",
-				path.string());
-			return false;
+				utility::PathForLog(path));
+			return;
 		}
 
 		const auto levelIt = logIt->find("level");
 		if (levelIt == logIt->end())
 		{
-			return false;
+			return;
 		}
 
 		if (levelIt->is_string())
@@ -150,69 +161,35 @@ namespace log_settings
 			if (parsed)
 			{
 				logLevel = *parsed;
-				return true;
+				return;
 			}
 
 			REX::WARN(
 				"source=native component=log_settings event=config_level_unknown path=\"{}\" value=\"{}\"",
-				path.string(),
+				utility::PathForLog(path),
 				utility::SanitizeLogText(levelIt->get<std::string>()));
-			return false;
+			return;
 		}
 
 		if (levelIt->is_number_integer())
 		{
-			const auto value = levelIt->get<std::int32_t>();
-			if (value >= kMinLogLevel && value <= kMaxLogLevel)
+			// Validate before narrowing. Large JSON integers can otherwise wrap to a valid level.
+			if (*levelIt >= kMinLogLevel && *levelIt <= kMaxLogLevel)
 			{
-				logLevel = value;
-				return true;
+				logLevel = levelIt->get<std::int32_t>();
+				return;
 			}
 
 			REX::WARN(
 				"source=native component=log_settings event=config_level_out_of_range path=\"{}\" value={}",
-				path.string(),
-				value);
-			return false;
+				utility::PathForLog(path),
+				levelIt->dump());
+			return;
 		}
 
 		REX::WARN(
 			"source=native component=log_settings event=config_entry_invalid path=\"{}\" entry=log.level expected=string_or_integer",
-			path.string());
-		return false;
-	}
-
-	bool ReadRuntimeProbeEnabled(const std::filesystem::path& path, bool& enabled)
-	{
-		std::ifstream ifs(path);
-		if (!ifs.is_open())
-		{
-			return false;
-		}
-
-		nlohmann::json src;
-		try
-		{
-			src = nlohmann::json::parse(ifs);
-		}
-		catch (const nlohmann::json::parse_error&)
-		{
-			return false;
-		}
-
-		const auto diagnosticsIt = src.find("diagnostics");
-		if (diagnosticsIt == src.end() || !diagnosticsIt->is_object())
-		{
-			return false;
-		}
-		const auto probeIt = diagnosticsIt->find("runtimeProbe");
-		if (probeIt == diagnosticsIt->end() || !probeIt->is_boolean())
-		{
-			return false;
-		}
-
-		enabled = probeIt->get<bool>();
-		return true;
+			utility::PathForLog(path));
 	}
 
 	bool SaveLogLevel(const std::filesystem::path& path, const std::int32_t logLevel)
@@ -223,7 +200,7 @@ namespace log_settings
 		{
 			REX::WARN(
 				"source=native component=log_settings event=config_directory_create_failed path=\"{}\" reason=\"{}\"",
-				path.parent_path().string(),
+				utility::PathForLog(path.parent_path()),
 				ec.message());
 			return false;
 		}
@@ -234,7 +211,7 @@ namespace log_settings
 		{
 			REX::WARN(
 				"source=native component=log_settings event=config_check_failed path=\"{}\" reason=\"{}\"",
-				path.string(),
+				utility::PathForLog(path),
 				ec.message());
 			return false;
 		}
@@ -245,7 +222,7 @@ namespace log_settings
 			{
 				REX::WARN(
 					"source=native component=log_settings event=config_write_skipped reason=open_failed path=\"{}\"",
-					path.string());
+					utility::PathForLog(path));
 				return false;
 			}
 
@@ -253,11 +230,11 @@ namespace log_settings
 			{
 				src = nlohmann::json::parse(ifs);
 			}
-			catch (const nlohmann::json::parse_error& e)
+			catch (const nlohmann::json::exception& e)
 			{
 				REX::WARN(
 					"source=native component=log_settings event=config_write_skipped reason=parse_failed path=\"{}\" details=\"{}\"",
-					path.string(),
+					utility::PathForLog(path),
 					utility::SanitizeLogText(e.what()));
 				return false;
 			}
@@ -266,7 +243,7 @@ namespace log_settings
 		{
 			REX::WARN(
 				"source=native component=log_settings event=config_write_skipped reason=root_invalid path=\"{}\"",
-				path.string());
+				utility::PathForLog(path));
 			return false;
 		}
 
@@ -285,14 +262,16 @@ namespace log_settings
 			src["diagnostics"]["runtimeProbe"] = false;
 		}
 
+		const auto contents = src.dump(4);
 		std::ofstream ofs(path, std::ios::trunc);
 		if (!ofs.is_open())
 		{
-			REX::WARN("source=native component=log_settings event=config_write_failed path=\"{}\"", path.string());
+			REX::WARN("source=native component=log_settings event=config_write_failed path=\"{}\"", utility::PathForLog(path));
 			return false;
 		}
-		ofs << src.dump(4) << '\n';
-		return true;
+		ofs << contents << '\n';
+		ofs.close();
+		return ofs.good();
 	}
 
 	std::int32_t GetLogLevel()
@@ -339,13 +318,12 @@ namespace log_settings
 		{
 			REX::WARN(
 				"source=native component=log_settings event=config_check_failed path=\"{}\" reason=\"{}\"",
-				path.string(),
+				utility::PathForLog(path),
 				ec.message());
 		}
 		if (exists)
 		{
-			(void)ReadLogLevel(path, logLevel);
-			(void)ReadRuntimeProbeEnabled(path, enableRuntimeProbe);
+			ReadSettings(path, logLevel, enableRuntimeProbe);
 		}
 
 		currentLogLevel.store(logLevel, std::memory_order_relaxed);

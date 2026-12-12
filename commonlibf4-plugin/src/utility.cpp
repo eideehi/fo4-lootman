@@ -19,6 +19,13 @@ namespace utility
 		return result;
 	}
 
+	// path::string() can throw when the native path cannot be represented in the current code page.
+	std::string PathForLog(const std::filesystem::path& path)
+	{
+		std::string text;
+		return REX::UTF16_TO_UTF8(path.native(), text) ? SanitizeLogText(text) : "<unavailable>";
+	}
+
 	std::string FormatConfigFloat(const float value)
 	{
 		std::string text = std::to_string(value);

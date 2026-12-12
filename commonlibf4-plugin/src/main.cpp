@@ -23,7 +23,8 @@ void OnMessage(F4SE::MessagingInterface::Message* a_msg)
 		vendor_chest::Initialize();
 		constructible_object::Initialize();
 	}
-	else if (a_msg->type == F4SE::MessagingInterface::kPreLoadGame)
+	else if (a_msg->type == F4SE::MessagingInterface::kPreLoadGame ||
+		a_msg->type == F4SE::MessagingInterface::kNewGame)
 	{
 		// Clear transient handles from the previous runtime before another save is loaded.
 		papyrus_lootman::OnPreLoadGame();
@@ -31,11 +32,13 @@ void OnMessage(F4SE::MessagingInterface::Message* a_msg)
 		// queued refreshes, the cached page pointers and the property-cache readiness
 		// flag. The captured original item text is per-process and is kept.
 		terminal_labels::OnPreLoadGame();
+		properties::ResetForLoad(terminal_labels::CurrentLoadEpoch());
 		// Drop any queued HUD messages so a backlog from the previous session
 		// cannot surface in the newly loaded game.
 		message_queue::Reset();
 	}
-	else if (a_msg->type == F4SE::MessagingInterface::kPostLoadGame)
+	if (a_msg->type == F4SE::MessagingInterface::kPostLoadGame ||
+		a_msg->type == F4SE::MessagingInterface::kNewGame)
 	{
 		// Re-resolves the config holotape pages that OnPreLoadGame() cleared. Needed
 		// because kGameLoaded fires once per process, not once per save load, so
@@ -66,21 +69,27 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
 		return false;
 	}
 
-	message_queue::Initialize();
-
 	auto messaging = F4SE::GetMessagingInterface();
+	auto papyrus = F4SE::GetPapyrusInterface();
+	if (!papyrus)
+	{
+		REX::ERROR("source=native component=plugin event=load_failed reason=papyrus_interface_missing");
+		return false;
+	}
 	if (!messaging || !messaging->RegisterListener(OnMessage))
 	{
 		REX::ERROR("source=native component=plugin event=load_failed reason=messaging_listener_registration_failed");
 		return false;
 	}
 
-	auto papyrus = F4SE::GetPapyrusInterface();
-	if (!papyrus || !papyrus->Register(RegisterPapyrus))
+	if (!papyrus->Register(RegisterPapyrus))
 	{
 		REX::ERROR("source=native component=plugin event=load_failed reason=papyrus_registration_failed");
 		return false;
 	}
+
+	// Both the permanent HUD task and the hooks retain callbacks into this DLL.
+	message_queue::Initialize();
 
 	// Install hooks last so a failed load never leaves engine call sites patched into a DLL that F4SE may unload.
 	papyrus_lootman::InstallInventoryRebuildHooks();
