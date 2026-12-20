@@ -223,6 +223,11 @@ These controls cap how much work the native looting pass may do each interval.
 
 Even with `Use Time Budget` off, an internal safety ceiling can still stop a pass early on an unusually large container or corpse, so a `hit_time_budget` indicator may appear in logs regardless of that setting.
 
+If a pass runs out of time while scanning or transferring an inventory, LootMan
+holds that inventory for 15 seconds. If it is still nearby and on hold, the next
+pass starts just beyond it and wraps back to closer objects. This lets LootMan
+reach items behind several large inventories.
+
 **Object Filter**
 
 Enables or disables looting for each type of object placed in the world.

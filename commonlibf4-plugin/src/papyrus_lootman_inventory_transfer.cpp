@@ -813,6 +813,9 @@ namespace papyrus_lootman
 			}
 			if (passBudget && movedStacks >= kMinApplyStacks && passBudget->IsPastCeiling())
 			{
+				// The scan finished, but applying its requests ran out of time.
+				// Give the next inventory the same chance as after a scan timeout.
+				passBudget->hitTimeBudget = true;
 				break;
 			}
 

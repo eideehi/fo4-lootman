@@ -573,6 +573,7 @@ namespace papyrus_lootman
 	// the shared time ceiling. Queries never extend the hold.
 	bool IsInventoryScanHeld(const RE::TESObjectREFR* ref);
 	void RecordInventoryScanHold(const RE::TESObjectREFR* ref);
+	RE::TESFormID TakeInterruptedInventory();
 	// Bounded activation-attempt accounting for activation refs (ACTI/FLOR), keyed per
 	// reference and scaled by the policy above.
 	//

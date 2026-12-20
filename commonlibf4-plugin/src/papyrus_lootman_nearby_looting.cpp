@@ -549,6 +549,25 @@ namespace papyrus_lootman
 				static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max())));
 	}
 
+	// Two expensive inventories can alternate as their holds expire, keeping
+	// everything farther away out of reach. Resume once after the interrupted
+	// inventory and wrap around. Only the ID survives between fresh snapshots.
+	static void ResumeAfterInterruptedInventory(std::vector<ObjectEntry>& buffer)
+	{
+		const auto formId = TakeInterruptedInventory();
+		if (!formId)
+		{
+			return;
+		}
+		const auto interrupted = std::ranges::find_if(buffer, [formId](const ObjectEntry& entry) {
+			return entry.obj && entry.obj->formID == formId && IsInventoryScanHeld(entry.obj.get());
+		});
+		if (interrupted != buffer.end())
+		{
+			std::rotate(buffer.begin(), interrupted + 1, buffer.end());
+		}
+	}
+
 	std::vector<std::int32_t> LootNearbyEnabledReferences(
 		std::monostate,
 		TESObjectREFR* player,
@@ -628,15 +647,6 @@ namespace papyrus_lootman
 			return result;
 		}
 
-		EnsureItemTypeCache();
-		std::sort(
-			buffer.begin(),
-			buffer.end(),
-			[](const ObjectEntry& lhs, const ObjectEntry& rhs)
-			{
-				return lhs.distanceSquared < rhs.distanceSquared;
-			});
-
 		result[kLootPassResultCandidateObjects] = static_cast<std::int32_t>(
 			std::min<std::size_t>(
 				buffer.size(),
@@ -652,6 +662,26 @@ namespace papyrus_lootman
 			capacityGuard = std::unique_lock<std::mutex>(lootCapacityLock);
 		}
 		auto capacity = BuildLootCapacityContext(player, dest, workshop, trackCapacity);
+		// This projection can only increase during a pass. Above the limit even
+		// weightless items are rejected, so avoid sorting and probing inventories.
+		if (!capacity.CanAcceptAny())
+		{
+			if (debugLogging)
+			{
+				logSummary(0.0);
+			}
+			return result;
+		}
+
+		EnsureItemTypeCache();
+		std::sort(
+			buffer.begin(),
+			buffer.end(),
+			[](const ObjectEntry& lhs, const ObjectEntry& rhs)
+			{
+				return lhs.distanceSquared < rhs.distanceSquared;
+			});
+		ResumeAfterInterruptedInventory(buffer);
 		auto budget = LootPassBudget::Capture();
 		MatchCache matchCache;
 		matchCache.results.reserve(buffer.size() * 2);

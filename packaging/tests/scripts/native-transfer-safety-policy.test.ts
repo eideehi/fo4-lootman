@@ -67,6 +67,20 @@ describe("native transfer safety policy", () => {
 		expect(reset).toContain("std::lock_guard<std::mutex> guard(inventoryScanHoldLock); inventoryScanHolds.clear();");
 	});
 
+	it("resumes once behind a still-held inventory and wraps without retaining engine references", () => {
+		const state = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_state.cpp"));
+		expect(state).toContain("inventoryScanHolds.insert_or_assign(key, InventoryScanHoldEntry{ formId, now + kInventoryScanHold }); interruptedInventory = formId;");
+		expect(state).toContain("TESFormID TakeInterruptedInventory() { std::lock_guard<std::mutex> guard(inventoryScanHoldLock); return std::exchange(interruptedInventory, 0); }");
+		expect(state).toContain("inventoryScanHolds.clear(); interruptedInventory = 0;");
+		const nearby = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_nearby_looting.cpp"));
+		expect(nearby).toContain("const auto formId = TakeInterruptedInventory(); if (!formId) { return; }");
+		expect(nearby).toContain("entry.obj && entry.obj->formID == formId && IsInventoryScanHeld(entry.obj.get())");
+		expect(nearby).toContain("if (interrupted != buffer.end()) { std::rotate(buffer.begin(), interrupted + 1, buffer.end()); }");
+		const pass = nearby.slice(nearby.indexOf("std::vector<std::int32_t> LootNearbyEnabledReferences("));
+		expect(pass.indexOf("ResumeAfterInterruptedInventory(buffer);")).toBeGreaterThan(pass.indexOf("std::sort("));
+		expect(pass.indexOf("ResumeAfterInterruptedInventory(buffer);")).toBeLessThan(pass.indexOf("for (const auto& entry : buffer)"));
+	});
+
 	it("preserves sticky pass ceilings and productive partial-transfer application", () => {
 		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_inventory_transfer.cpp");
 		const stop = code(source.slice(source.indexOf("bool LootPassBudget::ShouldStop()"), source.indexOf("bool LootPassBudget::IsPastCeiling()")));
@@ -77,7 +91,7 @@ describe("native transfer safety policy", () => {
 		const transfer = source.slice(source.indexOf("std::int32_t TransferLootableInventoryItemsImpl("));
 		const apply = code(transfer.slice(transfer.indexOf("std::int32_t movedStacks = 0;")));
 		expect(apply).toContain("constexpr std::int32_t kMinApplyStacks = 16;");
-		expect(apply).toContain("if (passBudget && movedStacks >= kMinApplyStacks && passBudget->IsPastCeiling()) { break; }");
+		expect(apply).toContain("if (passBudget && movedStacks >= kMinApplyStacks && passBudget->IsPastCeiling()) { passBudget->hitTimeBudget = true; break; }");
 		expect(apply).not.toContain("ShouldStop()");
 		expect(transfer).toContain("for (auto it = itemRequests.rbegin(); it != itemRequests.rend(); ++it)");
 	});
@@ -192,6 +206,11 @@ describe("native transfer safety policy", () => {
 		expect(body.indexOf("CollectFromCells(")).toBeGreaterThanOrEqual(0);
 		expect(empty).toBeGreaterThan(body.indexOf("CollectFromCells("));
 		expect(body.indexOf("BuildLootCapacityContext(")).toBeGreaterThan(empty);
+		const full = body.indexOf("if (!capacity.CanAcceptAny()) { if (debugLogging) { logSummary(0.0); } return result; }");
+		expect(full).toBeGreaterThan(body.indexOf("result[kLootPassResultCandidateObjects] ="));
+		expect(full).toBeGreaterThan(body.indexOf("BuildLootCapacityContext("));
+		expect(full).toBeLessThan(body.indexOf("std::sort("));
+		expect(full).toBeLessThan(body.indexOf("TryIsLootableObjectSafe("));
 		expect(body).toContain("const bool debugLogging = log_settings::ShouldLog(static_cast<std::int32_t>(spdlog::level::debug));");
 		expect(body).toContain("if (RecordActivationAttempt(ref, activationPolicy)) { if (debugLogging) { REX::DEBUG(");
 		expect(body).toContain("if (debugLogging) { logSummary(ElapsedMilliseconds(budget.startedAt)); }");

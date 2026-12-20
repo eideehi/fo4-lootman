@@ -5,6 +5,7 @@
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace papyrus_lootman
@@ -57,6 +58,7 @@ namespace papyrus_lootman
 	std::unordered_map<std::uint64_t, RecentlyLootedWorldRefEntry> recentlyLootedWorldRefs;
 	std::unordered_map<std::uint64_t, ActivationAttemptEntry> activationAttempts;
 	std::unordered_map<std::uint64_t, InventoryScanHoldEntry> inventoryScanHolds;
+	TESFormID interruptedInventory = 0;
 	Clock::time_point lastLockedObjectCleanupAt{};
 	Clock::time_point lastActivationAttemptCleanupAt{};
 	// Cleanup resume cursor: an unordered_map has no ordered traversal, so the pass
@@ -558,6 +560,13 @@ namespace papyrus_lootman
 			inventoryScanHolds.erase(oldest);
 		}
 		inventoryScanHolds.insert_or_assign(key, InventoryScanHoldEntry{ formId, now + kInventoryScanHold });
+		interruptedInventory = formId;
+	}
+
+	TESFormID TakeInterruptedInventory()
+	{
+		std::lock_guard<std::mutex> guard(inventoryScanHoldLock);
+		return std::exchange(interruptedInventory, 0);
 	}
 
 	// Caller must hold objectsLock. Returns the number of stale locks evicted (0 when the interval gate skips
@@ -659,6 +668,7 @@ namespace papyrus_lootman
 		{
 			std::lock_guard<std::mutex> guard(inventoryScanHoldLock);
 			inventoryScanHolds.clear();
+			interruptedInventory = 0;
 		}
 		ClearWorkshopRuntimeState("preload");
 	}
