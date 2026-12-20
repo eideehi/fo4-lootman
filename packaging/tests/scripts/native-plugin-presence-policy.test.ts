@@ -391,6 +391,21 @@ describe("native plugin presence policy", () => {
 		);
 	});
 
+	it("returns residual inventory outside the native item mask before reporting uninstall completion", () => {
+		const statements = papyrusStatements(extractPapyrusFunction(systemScript, "Uninstall"));
+		const complete = statements.indexOf("LTMN2:LootMan.ShowSystemMessage(MESSAGE_UNINSTALLED)");
+		for (const ref of ["LootManRef", "LootManWorkshopRef"]) {
+			const native = statements.indexOf(`LTMN2:Utils.MoveInventoryItems(properties.${ref}, player, properties.ITEM_TYPE_ALL)`);
+			expect(native).toBeGreaterThanOrEqual(0);
+			expect(complete).toBeGreaterThan(native);
+			expect(statements.slice(native + 1, complete).join("\n")).toContain(
+				`If (properties.${ref}.GetItemCount() > 0)\nproperties.${ref}.RemoveAllItems(player)\nEndIf`,
+			);
+		}
+		expect(statements).toContain('LogSystemEvent("uninstall_completed", "pending_remaining=" + pendingRemaining + " workshop_remaining=" + workshopRemaining)');
+		expect(statements.join("\n")).not.toContain("items_returned=true");
+	});
+
 	it("registers Install's vanilla hooks before its first LootMan native", () => {
 		const statements = papyrusStatements(extractPapyrusFunction(systemScript, "Install"));
 		const firstLootManNative = statements.findIndex((statement) => statement.includes("LTMN2:LootMan."));

@@ -76,6 +76,14 @@ describe("V2 smoke log verifier with synthetic evidence", () => {
 		expect(() => verifySmokeLog(syntheticTrace(syntheticRows(suite)), token)).toThrow();
 		expect(() => verifySmokeLog(syntheticTrace(), token, suite)).toThrow();
 	});
+	it("requires the stored holotape to reach the player and both inventories to be empty", () => {
+		const log = syntheticTrace(syntheticRows("uninstall"));
+		expect(verifySmokeLog(log, token, "uninstall")).toEqual({ token, cases: 1 });
+		for (const [check, expected] of [["tape_seeded", 1], ["pencils_returned", 19], ["tape_returned", 18], ["pending_remaining", 0], ["workshop_remaining", 0]]) {
+			const wrong = log.replace(`check=${check} before=17 after=${expected}`, `check=${check} before=17 after=17`);
+			expect(() => verifySmokeLog(wrong, token, "uninstall")).toThrow(String(check));
+		}
+	});
 	it.each([-0.1, 90.01])("rejects invalid menu opening times (%s seconds)", seconds => {
 		const suite = "workshop-timing-linked";
 		const log = syntheticTrace(syntheticRows(suite)).replace("check=menu_open_seconds before=17 after=90", `check=menu_open_seconds before=17 after=${seconds}`);

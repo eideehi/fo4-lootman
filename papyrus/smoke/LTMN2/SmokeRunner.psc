@@ -2113,12 +2113,27 @@ Function LifecycleCase(int mode)
     ElseIf (mode == 2)
         ; Terminal suite on a disposable initialized save. No lifecycle flags are fabricated.
         Form sample = LTMN2:SmokeData.Item("pencil")
+        Form storedTape = Game.GetFormFromFile(0xFB6, "LootMan.esp")
+        If (!sample || !storedTape)
+            caseHealthy = false
+            Return
+        EndIf
         int before = player.GetItemCount(sample)
+        int tapeBefore = player.GetItemCount(storedTape)
         settings.LootManRef.AddItem(sample, 1, true)
         settings.LootManWorkshopRef.AddItem(sample, 1, true)
+        settings.LootManWorkshopRef.AddItem(storedTape, 1, true)
+        Observe("tape_seeded", 0.0, settings.LootManWorkshopRef.GetItemCount(storedTape), 1.0)
+        If (!caseHealthy)
+            Return
+        EndIf
         mcmQuest.Uninstall()
         Utility.Wait(1.0)
-        verified = UninstallCompleted() && player.GetItemCount(sample) - before == 2 && settings.LootManRef.GetItemCount(sample) == 0 && settings.LootManWorkshopRef.GetItemCount(sample) == 0
+        Observe("pencils_returned", before, player.GetItemCount(sample), 2.0, true)
+        Observe("tape_returned", tapeBefore, player.GetItemCount(storedTape), 1.0, true)
+        Observe("pending_remaining", 0.0, settings.LootManRef.GetItemCount(), 0.0)
+        Observe("workshop_remaining", 0.0, settings.LootManWorkshopRef.GetItemCount(), 0.0)
+        verified = UninstallCompleted()
     ElseIf (mode == 3)
         ; Fresh-install suite admits only the real pre-install enabledValue.
         If (!settings.IsNotInstalled || settings.IsInstalled || settings.IsUninstalled)

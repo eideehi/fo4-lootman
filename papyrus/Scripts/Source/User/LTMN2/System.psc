@@ -680,8 +680,18 @@ Function Uninstall()
         LTMN2:Utils.MoveInventoryItems(properties.LootManRef, player, properties.ITEM_TYPE_ALL)
         LTMN2:Utils.MoveInventoryItems(properties.LootManWorkshopRef, player, properties.ITEM_TYPE_ALL)
 
+        ; The native mover preserves instance data but its type mask omits
+        ; holotapes and other items the player can store in the trunk.
+        If (properties.LootManRef.GetItemCount() > 0)
+            properties.LootManRef.RemoveAllItems(player)
+        EndIf
+        If (properties.LootManWorkshopRef.GetItemCount() > 0)
+            properties.LootManWorkshopRef.RemoveAllItems(player)
+        EndIf
+        int pendingRemaining = properties.LootManRef.GetItemCount()
+        int workshopRemaining = properties.LootManWorkshopRef.GetItemCount()
         LTMN2:LootMan.ShowSystemMessage(MESSAGE_UNINSTALLED)
-        LogSystemEvent("uninstall_completed", "items_returned=true")
+        LogSystemEvent("uninstall_completed", "pending_remaining=" + pendingRemaining + " workshop_remaining=" + workshopRemaining)
     Else
         ; The native item mover is unbound without lootman.dll, and any LootMan
         ; native here - the logger included - would abort the frame with the

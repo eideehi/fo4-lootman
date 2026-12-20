@@ -600,9 +600,10 @@ message.
 
 Running `System -> Uninstall` attempts to move every item held by LootMan and
 by the LootMan workshop container back into the player's inventory before
-stopping LootMan's quest. The Papyrus return path does not verify the transfer
-result, so check the player inventory (and consider re-opening the LootMan
-trunk while the quest is still running) before removing the mod files.
+stopping LootMan's quest. After the native transfer, LootMan uses the game's
+bulk transfer for remaining items such as holotapes. The native log records
+the remaining counts in `uninstall_completed`. Check the player inventory
+before removing the mod files.
 
 ### System Message Throttling
 
