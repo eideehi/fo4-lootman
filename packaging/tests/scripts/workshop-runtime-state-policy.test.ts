@@ -204,7 +204,7 @@ describe("workshop runtime state policy", () => {
 		]);
 
 		const initialize = extractPapyrusFunction(systemScript, "Initialize");
-		expect(initialize).toContain("RememberLinkedWorkshop(LTMN2:Utils.GetCurrentWorkshop(player),");
+		expectBefore(initialize, "WorkshopScript currentWorkshop = LTMN2:Utils.GetCurrentWorkshop(player)", "RememberLinkedWorkshop(currentWorkshop,");
 		expectBefore(initialize, "StopLegacyWorkerManagers()", "RememberLinkedWorkshop(");
 		expectBefore(initialize, "RememberLinkedWorkshop(", "properties.IsInitialized = true");
 

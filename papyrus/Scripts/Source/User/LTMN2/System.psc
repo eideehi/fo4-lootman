@@ -189,6 +189,17 @@ Event Actor.OnPlayerLoadGame(Actor akSender)
     EndIf
 EndEvent
 
+; Workshop proximity still applies in cells with no Location.
+bool Function IsSettlementLocation(Location currentLocation, WorkshopScript currentWorkshop)
+    If (currentWorkshop)
+        Return true
+    EndIf
+    If (!currentLocation)
+        Return false
+    EndIf
+    Return currentLocation.HasKeyword(Game.GetCommonProperties().LocTypeSettlement) || currentLocation.HasKeyword(Game.GetCommonProperties().LocTypeWorkshopSettlement)
+EndFunction
+
 ; Refresh settlement state and optional workshop links after player travel.
 Event Actor.OnLocationChange(Actor akSender, Location akOldLoc, Location akNewLoc)
     string prefix = "source=papyrus component=system event=location_change"
@@ -200,15 +211,7 @@ Event Actor.OnLocationChange(Actor akSender, Location akOldLoc, Location akNewLo
     EndIf
 
     If (!properties.EnableLootingInSettlement)
-        ; Evaluate settlement state even when the new cell carries no Location (many
-        ; FO4 interiors fire OnLocationChange with akNewLoc == None). Otherwise the
-        ; flag could get stuck true and silently keep looting disabled until the
-        ; next non-None location change. Keyword checks only apply when a Location
-        ; exists; workshop proximity applies on either path.
-        Bool nowInSettlement = currentWorkshop != None
-        If (!nowInSettlement && akNewLoc != None)
-            nowInSettlement = akNewLoc.HasKeyword(Game.GetCommonProperties().LocTypeSettlement) || akNewLoc.HasKeyword(Game.GetCommonProperties().LocTypeWorkshopSettlement)
-        EndIf
+        bool nowInSettlement = IsSettlementLocation(akNewLoc, currentWorkshop)
 
         If (nowInSettlement && !properties.IsInSettlement)
             properties.IsInSettlement = true
@@ -761,9 +764,10 @@ Function Initialize()
 
     StopLegacyWorkerManagers()
 
-    ; Restore the plugin's workshop supply link for the settlement the player loaded
-    ; into; OnLocationChange does not fire for a save that starts in place.
-    RememberLinkedWorkshop(LTMN2:Utils.GetCurrentWorkshop(player), "source=papyrus component=system event=initialize")
+    ; Installing or loading in place does not trigger OnLocationChange.
+    WorkshopScript currentWorkshop = LTMN2:Utils.GetCurrentWorkshop(player)
+    properties.IsInSettlement = IsSettlementLocation(player.GetCurrentLocation(), currentWorkshop)
+    RememberLinkedWorkshop(currentWorkshop, "source=papyrus component=system event=initialize")
 
     If (properties.IsUninstalled)
         Return

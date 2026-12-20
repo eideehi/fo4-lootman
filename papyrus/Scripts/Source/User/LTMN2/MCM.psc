@@ -216,17 +216,7 @@ Function ApplySettingSideEffects(string id)
     ElseIf (id == "EnableLootingInSettlement")
         Location currentLocation = player.GetCurrentLocation()
         WorkshopScript currentWorkshop = LTMN2:Utils.GetCurrentWorkshop(player)
-        bool isSettlementLocation = false
-
-        If (currentLocation)
-            isSettlementLocation = currentLocation.HasKeyword(Game.GetCommonProperties().LocTypeSettlement) || currentLocation.HasKeyword(Game.GetCommonProperties().LocTypeWorkshopSettlement)
-        EndIf
-
-        If (isSettlementLocation || currentWorkshop != None)
-            properties.IsInSettlement = true
-        Else
-            properties.IsInSettlement = false
-        EndIf
+        properties.IsInSettlement = system.IsSettlementLocation(currentLocation, currentWorkshop)
 
         LogMcmEvent("settlement_state_changed", "id=" + id + " " + FormField("location", currentLocation) + " workshop_nearby=" + (currentWorkshop != None) + " in_settlement=" + properties.IsInSettlement)
 

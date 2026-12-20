@@ -210,10 +210,20 @@ describe("looting trigger policy", () => {
 		expect(branchEnd, "missing WorkerInvokeInterval branch").toBeGreaterThan(branchStart);
 
 		const settlementBranch = settingChange.slice(branchStart, branchEnd);
-		expect(settlementBranch).toContain("bool isSettlementLocation = false");
-		expect(settlementBranch).toMatch(/If \(currentLocation\)[\s\S]*currentLocation\.HasKeyword[\s\S]*EndIf/);
-		expect(settlementBranch).toContain("If (isSettlementLocation || currentWorkshop != None)");
-		expect(settlementBranch).not.toContain("If (currentLocation.HasKeyword");
+		expect(settlementBranch).toContain("properties.IsInSettlement = system.IsSettlementLocation(currentLocation, currentWorkshop)");
+	});
+
+	it("refreshes the settlement gate before the first pass even without a location change", () => {
+		const initialize = extractPapyrusFunction(systemScript, "Initialize");
+		const refresh = initialize.indexOf("properties.IsInSettlement = IsSettlementLocation(player.GetCurrentLocation(), currentWorkshop)");
+		expect(refresh).toBeGreaterThan(initialize.indexOf("WorkshopScript currentWorkshop = LTMN2:Utils.GetCurrentWorkshop(player)"));
+		expect(refresh).toBeGreaterThanOrEqual(0);
+		expect(refresh).toBeLessThan(initialize.indexOf("StartTimer(3, TIMER_LOOTING)"));
+		expect(refresh).toBeLessThan(initialize.indexOf("properties.IsInitialized = true"));
+		expect(extractPapyrusEvent(systemScript, "Actor\\.OnLocationChange")).toContain("IsSettlementLocation(akNewLoc, currentWorkshop)");
+		const check = extractPapyrusFunction(systemScript, "IsSettlementLocation");
+		expect(check).toMatch(/If \(currentWorkshop\)\s+Return true\s+EndIf\s+If \(!currentLocation\)\s+Return false\s+EndIf/);
+		expect(check).toContain("Return currentLocation.HasKeyword(Game.GetCommonProperties().LocTypeSettlement) || currentLocation.HasKeyword(Game.GetCommonProperties().LocTypeWorkshopSettlement)");
 	});
 
 	it("delivers manually looted items through the shared delivery path", () => {
