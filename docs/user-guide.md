@@ -93,7 +93,8 @@ LootMan's in-game uninstall flow before reinstalling or removing files.
 
 When enabled, LootMan runs recurring looting passes around the player. It can
 inspect nearby loose objects, corpses, and containers, then take items that pass
-your configured filters.
+your configured filters. Anything the game would count as stealing is skipped,
+except plants.
 
 The Execute Looting hotkey runs one manual looting pass each time it is pressed.
 This is useful when you want direct control instead of waiting for the recurring

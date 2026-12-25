@@ -878,6 +878,19 @@ namespace papyrus_lootman
 		if (!form) return false;
 		auto formType = form->GetFormType();
 
+		if (formType == ENUM_FORM_ID::kNPC_ && !IsDeadForLooting(ref))
+		{
+			return false;
+		}
+		if (formType != ENUM_FORM_ID::kFLOR)
+		{
+			auto* player = PlayerCharacter::GetSingleton();
+			if (!player || !ref->IsAnOwner(player, true, false))
+			{
+				return false;
+			}
+		}
+
 		if (formType == ENUM_FORM_ID::kCONT)
 		{
 			if (IsLinkedToWorkshop(ref))
@@ -901,10 +914,6 @@ namespace papyrus_lootman
 		}
 		else if (formType == ENUM_FORM_ID::kNPC_)
 		{
-			if (!IsDeadForLooting(ref))
-			{
-				return false;
-			}
 			if (!HasLootableItem(ref->inventoryList, props, matchCache, true, modBuffer, passBudget))
 			{
 				return false;

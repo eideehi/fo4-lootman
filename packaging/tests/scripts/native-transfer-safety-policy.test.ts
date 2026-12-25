@@ -362,6 +362,31 @@ describe("native transfer safety policy", () => {
 		expect(looting.match(/TryIsValidObjectSafe\(/g)).toHaveLength(2);
 	});
 
+	it("skips everything but plants that the player would steal, before scanning, unlocking or spending pins", () => {
+		const validation = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_validation.cpp"));
+		const lootable = validation.slice(validation.indexOf("bool IsLootableObject("), validation.indexOf("bool TryIsValidObjectSafe("));
+		const living = lootable.indexOf("if (formType == ENUM_FORM_ID::kNPC_ && !IsDeadForLooting(ref)) { return false; }");
+		const stealing = lootable.indexOf(
+			"if (formType != ENUM_FORM_ID::kFLOR) { auto* player = PlayerCharacter::GetSingleton(); if (!player || !ref->IsAnOwner(player, true, false)) { return false; } }",
+		);
+		expect(living).toBeGreaterThanOrEqual(0);
+		expect(stealing).toBeGreaterThan(living);
+		for (const later of ["HasLootableItem(", "TryGetEquipmentDataSafe(", "return true;"]) {
+			expect(lootable.indexOf(later), later).toBeGreaterThan(stealing);
+		}
+
+		const looting = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_nearby_looting.cpp"));
+		const find = looting.indexOf("FindNearbyReferencesWithFormTypeImpl(");
+		const legacy = looting.indexOf("std::int32_t LootNearbyReferences(");
+		const enabled = looting.indexOf("std::vector<std::int32_t> LootNearbyEnabledReferences(");
+		// The legacy pass unlocks only references that the shared search already admitted.
+		expect(looting.slice(find, legacy)).toContain("TryIsLootableObjectSafe(");
+		expect(looting.slice(legacy, enabled)).toContain("auto refs = FindNearbyReferencesWithFormTypeImpl(player, formType, false);");
+		const pass = looting.slice(enabled);
+		expect(pass.indexOf("TryIsLootableObjectSafe(")).toBeGreaterThanOrEqual(0);
+		expect(pass.indexOf("TryUnlockContainerForLooting(")).toBeGreaterThan(pass.indexOf("TryIsLootableObjectSafe("));
+	});
+
 	it("does not account unverified deferred ammo as delivered to a non-player destination", () => {
 		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_loot_actions.cpp");
 		const start = source.indexOf("bool TryLootDeferredActivationAmmoReference(");
