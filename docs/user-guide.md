@@ -133,9 +133,10 @@ Moving or scrapping the player's items keeps one copy of each favorite or
 equipped weapon and apparel item. Favorite or equipped consumables, grenades,
 and mines stay completely.
 
-After starting a utility, close the MCM menu and wait for the completion
-notification. Utilities do not run while LootMan is unavailable, already
-uninstalled, or busy with another utility.
+After loading a save, give LootMan a few seconds to initialize before
+starting a utility. Close MCM to let it run. The completion notification
+appears if `Display System Message` is on. Utilities cannot start during
+initialization, after uninstall, or while another utility is running.
 
 ### The LootMan Trunk
 
@@ -147,8 +148,8 @@ The trunk's in-world placement is defined by `LootMan.esp`. Look for it in
 your in-game workshop build menu in settlements where you intend to use
 workshop-linked workflows.
 
-The workshop menu entry is stored as static ESP workshop menu records. MCM
-uninstall clears LootMan runtime state, but it cannot remove those already-loaded
+The workshop menu entry is stored as static ESP workshop menu records.
+MCM uninstall clears LootMan runtime state. It cannot remove those already-loaded
 static workshop menu records from an existing save after `LootMan.esp` has been
 loaded.
 
@@ -189,7 +190,7 @@ the first save load after the plugin loads.
 | Control | Type | Range / Step | Purpose |
 | --- | --- | --- | --- |
 | `Enable LootMan` | switch | on / off | Master switch for recurring looting and most throttled system messages. When off, recurring looting stops. The `Execute Looting` hotkey still runs a manual pass each press because it forces the looting call; the other hotkeys (toggle enable, open inventory, toggle workshop link, dump diagnostics) also keep working. |
-| `Display System Message` | switch | on / off | Suppresses LootMan's throttled HUD messages and the immediate workshop link/unlink and utility-complete messages. Install and uninstall completion messages bypass this toggle and always display. |
+| `Display System Message` | switch | on / off | Suppresses LootMan's throttled HUD messages and the immediate workshop link/unlink and utility-complete messages. Install and uninstall completion messages bypass this toggle when the native plugin is loaded. |
 | `Native Log Level` | dropdown | Trace, Debug, Info, Warn, Error, Critical, Off | Controls the native DLL log level. Changes are saved to `Data/F4SE/Plugins/LootMan/config.json`. |
 | `Play Pickup Sound` | switch | on / off | Plays sound effects when items are looted. |
 | `Play Container Animation` | switch | on / off | Plays the open animation on containers LootMan loots from, if they are in your view. |
@@ -525,7 +526,9 @@ and not to the player. The regular delivery from LootMan's NPC leaves
 shipments to this step.
 
 This keeps looted shipments as shipments, so you decide when to turn them into
-components.
+components. If an older installation missed the pickup event, the shipment
+may still be on LootMan's NPC. Updating restores event registration for new
+pickups. A manual pass does not retry old shipment events.
 
 ### Settlement Exclusion
 
@@ -551,9 +554,9 @@ only while `Enable Carry Weight Limit` is on:
   stops looting, including the `Execute Looting` hotkey pass, and a throttled
   overweight HUD message can appear. LootMan rechecks the workshop container
   about once a second while `Enable LootMan` is on, and looting resumes once
-  its weight is no longer above the limit. While `Enable LootMan` is off this
-  check does not run, so the `Execute Looting` hotkey pass keeps the last
-  overweight state until you turn LootMan back on.
+  its weight is no longer above the limit. The `Execute Looting` hotkey
+  checks current capacity on every press, even while `Enable LootMan` is off.
+  After freeing space, you can run a manual pass immediately.
 - **Delivery to player** (`Loot Is Deliver To Player` on). Looted items pass
   through LootMan's own inventory and are handed to the player about once a
   second while `Enable LootMan` is on (shipments go to the LootMan workshop
@@ -593,9 +596,8 @@ being looted until you free capacity or move closer to them.
 While `Enable Carry Weight Limit` is on, LootMan does not activate activator
 objects (`Allow Looting Of Activator Object`, including `/include/activator`
 entries), because their loot cannot be weighed in advance. Flora is still
-harvested when one unit of its produce fits. While `Use Time Budget` is off,
-each such activator in range still uses one of the `Max Activators / Flora Per
-Pass` slots on every pass.
+harvested when one unit of its produce fits. Skipped activators leave the
+`Max Activators / Flora Per Pass` slots available for flora.
 
 When `Enable Carry Weight Limit` is off (the default), neither check applies:
 LootMan keeps looting regardless of either limit and shows no overweight
@@ -607,7 +609,9 @@ Running `System -> Uninstall` attempts to move every item held by LootMan and
 by the LootMan workshop container back into the player's inventory before
 stopping LootMan's quest. After the native transfer, LootMan uses the game's
 bulk transfer for remaining items such as holotapes. The native log records
-the remaining counts in `uninstall_completed`. Check the player inventory
+the remaining counts in `uninstall_completed`. If `lootman.dll` did not load,
+LootMan uses the game's bulk transfer for both inventories. In that case
+there is no native completion message or log entry. Check your inventory
 before removing the mod files.
 
 ### System Message Throttling
@@ -617,16 +621,14 @@ cannot repeat within 30 seconds; after 600 seconds of silence the throttle
 counter resets. If a HUD message you expected does not appear, it is most
 likely throttled.
 
-A few messages bypass the throttle and always display when triggered:
+These messages bypass the throttle when `Display System Message` is on.
 
 - Workshop link and unlink messages.
 - Utility processing complete.
 
 Turning off `Display System Message` suppresses every throttled message and the
 immediate workshop and utility messages above. Installation and uninstallation
-completion messages are routed directly through the native plugin and bypass
-the `Display System Message` toggle, so they always display regardless of the
-setting.
+completion messages bypass the toggle and require the native plugin.
 
 ### Native Plugin Config (`Data/F4SE/Plugins/LootMan/config.json`)
 
@@ -830,11 +832,11 @@ define your own list (or extend one) and reference it. There is no single
 reliable clothing keyword in Fallout 4 — `ApparelTypeClothing` is not applied to
 all clothing — so identify apparel by form ID or by a keyword you have verified.
 
-Malformed JSON can prevent LootMan's native plugin from loading. Invalid item
-types inside a valid JSON file are logged and skipped or degraded where
-possible. Unresolved form identifiers are logged and skipped after the game
-loads. If `Data/LootMan` or `injection-data-default.json` is removed, restore
-the packaged injection data directory or reinstall LootMan.
+LootMan logs a JSON parse error and skips the malformed injection file.
+Other valid files can still load. Invalid entries and unresolved form
+identifiers are logged and skipped where possible. A missing `Data/LootMan`
+directory can prevent the plugin from loading. Restore the packaged directory
+and `injection-data-default.json` to recover the default rules.
 
 ## Troubleshooting
 
@@ -885,9 +887,9 @@ Check MCM first:
   again after LootMan is installed and initialized.
 - If an expected HUD message does not appear, it may be throttled (see the
   throttle rules above) or `Display System Message` may be off.
-- If LootMan stops loading after you edit injection data, check the LootMan log
-  for JSON parse errors, then fix or remove the malformed custom file and
-  restart Fallout 4. If `Data/LootMan` or the packaged default JSON file is
+- If rules stop working after you edit injection data, check the LootMan log
+  for JSON parse errors. Fix or remove the malformed custom file and restart
+  Fallout 4. If `Data/LootMan` or the packaged default JSON file is
   missing, restore it from the installer or reinstall LootMan.
 - If a custom injection-data entry does not work, check the plugin filename and
   source-local hexadecimal form ID. Unresolved identifiers are logged and
@@ -925,10 +927,12 @@ Fallout 4.
 
 ## Uninstalling
 
-Use `MCM -> System -> Uninstall` before removing the mod. Wait for the
-uninstallation completion message. MCM uninstall clears LootMan runtime state
-and attempts to return LootMan-held and LootMan-workshop-held items to the
-player; verify the player inventory before deleting the mod files.
+Use `MCM -> System -> Uninstall` before removing the mod. LootMan detaches
+supply links to its dedicated workshop location and attempts to return both
+inventories. With the native plugin loaded, wait for the completion message.
+If MCM warns that the plugin is missing, no message will appear. Check the
+uninstall status in MCM and verify that you received your items before
+deleting the mod files.
 
 MCM uninstall cannot remove static ESP workshop menu records that are already
 loaded into an existing save. After uninstalling, make a cleanup save before
@@ -961,8 +965,8 @@ toggle suppresses the row.
 
 | English text | Trigger | Throttled | `Display System Message` |
 | --- | --- | --- | --- |
-| `[LootMan] Installation is complete.` | LootMan finishes its install process. | No | Bypassed (always displays) |
-| `[LootMan] Uninstallation is complete.` | LootMan finishes its uninstall process. | No | Bypassed (always displays) |
+| `[LootMan] Installation is complete.` | LootMan finishes its install process. | No | Bypassed (requires native plugin) |
+| `[LootMan] Uninstallation is complete.` | LootMan finishes its uninstall process. | No | Bypassed (requires native plugin) |
 | `[LootMan] LootMan is enabled.` | The `Toggle Enable LootMan` hotkey turned LootMan on. The MCM `Enable LootMan` switcher does not post this message. | No | Suppressed when off |
 | `[LootMan] LootMan is disabled.` | The `Toggle Enable LootMan` hotkey turned LootMan off. The MCM `Enable LootMan` switcher does not post this message. | No | Suppressed when off |
 | `[LootMan] Maximum carry-weight has been exceeded.` | Workshop container weight is already above `Carry Weight` (for example after you stored items in it or lowered the slider) with workshop delivery while `Enable Carry Weight Limit` is on. | Yes | Suppressed when off |
@@ -976,7 +980,7 @@ toggle suppresses the row.
 
 Turning off `Display System Message` suppresses every row except the two
 install / uninstall completion messages, which are routed directly through the
-native plugin and always display.
+native plugin and appear only when it has loaded.
 
 One additional localized string ships with LootMan but is not displayed by
 the current 3.4.0 code paths:
