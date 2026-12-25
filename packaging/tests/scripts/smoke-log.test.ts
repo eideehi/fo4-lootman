@@ -7,6 +7,12 @@ function trace(t = token, pencilBefore = 0, capsBefore = 0): string {
 	return ["event=start suite=pickup", `event=result case=loose_pickup status=PASS pencils=1 consumed=1 pencil_before=${pencilBefore} pencil_after=${pencilBefore + 1}`, `event=result case=container_pickup status=PASS caps=3 remaining=0 caps_before=${capsBefore} caps_after=${capsBefore + 3}`, `event=result case=repeat_no_duplicate status=PASS pencils=2 caps=3 consumed=2 remaining=0 pencil_before=${pencilBefore} pencil_after=${pencilBefore + 2} caps_before=${capsBefore} caps_after=${capsBefore + 3}`, "event=cleanup status=PASS restored=1", "event=end status=PASS cases=3"].map(s => `[timestamp] LTMN_SMOKE_V1 run=${t} ${s}`).join("\n");
 }
 describe("smoke log verifier", () => {
+	it("allows the marker prefix inside a valid run token but rejects a second record", () => {
+		const run = "LTMN_SMOKE_trial";
+		expect(verifySmokeLog(trace(run), run).cases).toBe(3);
+		expect(verifySmokeLog(syntheticTrace(undefined, run), run).cases).toBe(172);
+		expect(() => verifySmokeLog(trace(run).replace("event=end", "LTMN_SMOKE_V1 event=end"), run)).toThrow();
+	});
 	it("accepts exact successful latest run and inventory evidence", () => { expect(verifySmokeLog(`noise\n${trace("old")}\n${trace()}`, token)).toEqual({ token, cases: 3 }); });
 	it("accepts measured deltas from nonzero preexisting player inventory", () => { expect(verifySmokeLog(trace(token, 17, 250), token)).toEqual({ token, cases: 3 }); });
 	it("rejects stale complete log even if a new attempt wrote no records", () => { expect(() => verifySmokeLog(trace("old"), token)).toThrow(/fresh run token/); });

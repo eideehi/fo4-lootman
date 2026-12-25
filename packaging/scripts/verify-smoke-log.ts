@@ -13,7 +13,7 @@ export function verifySmokeLog(log: string, expectedToken: string, expectedSuite
 	if (lines.length === 0) throw new Error("No smoke records found");
 	const rows = lines.map(line => {
 		const marker = /LTMN_SMOKE_V[12](?=\s)/.exec(line);
-		if (!marker || marker.index !== line.indexOf("LTMN_SMOKE_") || line.indexOf("LTMN_SMOKE_", marker.index + 1) !== -1) throw new Error("Malformed or unsupported smoke marker");
+		if (!marker || marker.index !== line.indexOf("LTMN_SMOKE_")) throw new Error("Malformed or unsupported smoke marker");
 		const payload = line.slice(marker.index + marker[0].length).trim();
 		const row: Row = Object.create(null);
 		for (const field of payload.split(/\s+/)) {

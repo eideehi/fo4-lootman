@@ -54,10 +54,11 @@ would lose vendor-cache membership. Shipments also use their real master base
 
 ## Run and verify
 
-Prepare a pristine, disposable save with the matching current product installed
-and initialized. LootMan's pending NPC and workshop inventories must both be
+For every suite except `fresh-install`, prepare a pristine, disposable save
+with the matching current product installed and initialized. LootMan's pending NPC and workshop inventories must both be
 empty, and MCM utilities idle. Use ordinary difficulty for the zero-weight ammo
-case. Give the test player the Pip-Boy; close unrelated menus and avoid combat.
+case. Give the test player the Pip-Boy except for `fresh-install`. Close
+unrelated menus and avoid combat.
 Keep the pristine save unchanged and reload it before every suite or retry.
 
 Enable Papyrus logging in the active profile's `Fallout4Custom.ini`:
@@ -114,9 +115,9 @@ catalog.
 | `workshop-timing-unlinked` | 1 | Repeat from the same save with the LootMan supply unlinked. |
 | `menu` | 4 | Stand at an owned workshop. Tests actual LootMan ContainerMenu opening/closing, automatic pause in WorkshopMenu, forced manual pickup while it remains open, and a real config-holotape setting change. |
 | `lifecycle` | 2 | Two real checkpoint saves and reloads in the fixture room verify reinitialization, shipment delivery after both loads and automatic pickup before a manual pass. |
-| `fresh-install` | 1 | A separate pre-install save: IsNotInstalled true, IsInstalled/IsUninstalled false. Initialized-only readiness is deliberately bypassed; the real Install action must initialize and grant the holotape. This save is intentionally changed to installed. |
-| `uninstall` | 1 | A separate initialized disposable save with empty LootMan inventories. The real public uninstall action must return two pencils and a config holotape stored in the trunk, set all six lifecycle flags correctly, empty both sources and stop all three product quests. This is a terminal operation. |
-| `outdoor` | 4 | Real exterior, quiet and free of nonfixture loot. Tests near pickup, an attached different-cell reference 4600 units away within the real 60×100-unit scan range, two-pass repeat accounting, and a far reference with a successful near control. Unattached/unchanged neighbor cell is ERROR. |
+| `fresh-install` | 1 | Use a separate pre-install save without a Pip-Boy or config holotape and with RadioInstitute stopped to prevent automatic installation. IsNotInstalled must be true and IsInstalled/IsUninstalled false. The real Install action must initialize and grant exactly one holotape. This save is intentionally changed to installed. |
+| `uninstall` | 1 | A separate initialized disposable save with empty LootMan inventories. To exercise link removal, create a manual link to an owned workshop before saving. The real public uninstall action must return two pencils and a config holotape stored in the trunk, set all six lifecycle flags correctly, empty both sources, leave no manual or automatic caravan links to the dedicated location and stop all three product quests. This is a terminal operation. |
+| `outdoor` | 4 | Real exterior, quiet and free of nonfixture loot. Tests near pickup, an attached different-cell reference 4600 units away within the real 60×100-unit scan range, two-pass repeat accounting, and a far reference placed at 7000 units with a successful near control. The pencil must load in an attached cell on the expected side of the 6000-unit boundary. The neighbor must be in a different cell. |
 | `protected-world` | 1 | Select an actual nearby loose quest-item reference in the console before calling Run. Requires IsQuestItem true, same cell, within 500 units, and an inventory-object base (not actor/container/activator/flora). Measures retention and zero delivery while a fresh nearby positive control is collected. The selected reference is never disabled/deleted by harness cleanup. |
 | `shipment-control` | 1 | Collect six loose shipments together and check the workshop, player and pending inventory twice. |
 | `shipment-uninstall` | 1 | Repeat from a fresh disposable save, uninstall immediately after pickup, then check returned shipments and quest shutdown. This ends product operation on that save. |

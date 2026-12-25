@@ -48,6 +48,7 @@ Location workshopLocation
 bool savedLink = false
 bool savedAutoWasLinked = false
 int savedPinCount
+bool pinsStored = false
 int savedMcmLogLevel
 ObjectReference selectedWorldTarget
 bool workshopCaptured = false
@@ -224,9 +225,10 @@ bool Function Restore()
     LTMN2:Config.SetBool("EnableLootMan", false)
     CleanCase()
     bool ok = true
-    If (pinStorage)
+    If (pinStorage && pinStorage.GetItemCount(settings.BobbyPin) > 0)
         pinStorage.RemoveItem(settings.BobbyPin, pinStorage.GetItemCount(settings.BobbyPin), true, player)
     EndIf
+    pinsStored = false
     SetPerk(settings.Locksmith01, savedPerks[0])
     SetPerk(settings.Locksmith02, savedPerks[1])
     SetPerk(settings.Locksmith03, savedPerks[2])
@@ -395,7 +397,7 @@ Function CleanCase()
         settings.LootManRef.RemoveAllItems(quarantine, true)
         settings.LootManWorkshopRef.RemoveAllItems(quarantine, true)
     EndIf
-    If (pinStorage)
+    If (pinsStored)
         ; Original pins stay untouched in pinStorage until terminal cleanup.
         int extraPins = player.GetItemCount(settings.BobbyPin)
         If (extraPins > 0)
@@ -614,13 +616,17 @@ Function SchedulerCase(int mode)
     output = LTMN2:SmokeData.Item("pencil")
     firstBefore = player.GetItemCount(output)
     target = WorldSource("pencil")
-    float started = Utility.GetCurrentRealTime()
-    LTMN2:Config.SetBool("EnableLootMan", mode != 1 && mode != 2)
     If (mode == 3)
         LTMN2:Config.SetFloat("WorkerInvokeInterval", 5.0)
+    EndIf
+    float started = Utility.GetCurrentRealTime()
+    systemQuest.ResetLootingTimer()
+    LTMN2:Config.SetBool("EnableLootMan", mode != 1 && mode != 2)
+    If (mode == 3)
+        ; Only the setting change can bring the pending five-second tick forward.
+        caseHealthy = !Consumed(target) && player.GetItemCount(output) == firstBefore && caseHealthy
         LTMN2:Config.SetFloat("WorkerInvokeInterval", 0.5)
     EndIf
-    systemQuest.ResetLootingTimer()
     If (mode == 2)
         ExecutePass()
     EndIf
@@ -630,10 +636,31 @@ Function SchedulerCase(int mode)
         wanted = 0
     EndIf
     float elapsed = Utility.GetCurrentRealTime() - started
+    If (mode == 3)
+        caseHealthy = elapsed < 5.0 && caseHealthy
+    EndIf
     Observe("received", firstBefore, player.GetItemCount(output), wanted, true)
     Observe("elapsed", 0.0, elapsed, 1.0, false, 1)
     LTMN2:Config.SetBool("EnableLootMan", false)
     ControlAfterPositivePhase()
+EndFunction
+
+Function SpawnPencilAt(float distance)
+    ; Create the pencil at its final position so physics cannot snap it back to the player.
+    ObjectReference spot = Spawn(Game.GetFormFromFile(0x3B, "Fallout4.esm"), distance)
+    If (!spot || spawnedCount >= spawned.Length)
+        caseHealthy = false
+        Return
+    EndIf
+    target = spot.PlaceAtMe(output, 1, true, false)
+    If (!target)
+        caseHealthy = false
+        Return
+    EndIf
+    spawned[spawnedCount] = target
+    spawnedCount += 1
+    WaitLoaded(target)
+    caseHealthy = target.Is3DLoaded() && caseHealthy
 EndFunction
 
 Function RangeCase(int mode)
@@ -644,12 +671,10 @@ Function RangeCase(int mode)
     If (mode == 1)
         distance = 32.0
     EndIf
-    ; Physics returns a moved item to the place where it was created, so create it at a distant marker.
-    ObjectReference spot = Spawn(Game.GetFormFromFile(0x3B, "Fallout4.esm"), distance)
-    target = spot.PlaceAtMe(output, 1, true, false)
-    spawned[spawnedCount] = target
-    spawnedCount += 1
-    WaitLoaded(target)
+    SpawnPencilAt(distance)
+    If (!caseHealthy)
+        Return
+    EndIf
     caseHealthy = (player.GetDistance(target) > 100.0) == (mode == 0) && caseHealthy
     ; The control is inside the same one-metre range.
     SetupControl()
@@ -771,6 +796,16 @@ bool Function UninstallFlagsSet()
 EndFunction
 
 bool Function UninstallCompleted()
+    If (!settings.LootManLocation || !settings.WorkshopCaravan)
+        Return false
+    EndIf
+    Location[] remainingLinks = settings.LootManLocation.GetAllLinkedLocations(settings.WorkshopCaravan)
+    If (remainingLinks.Length > 0)
+        Return false
+    EndIf
+    If (savedAutoLocation && savedAutoLocation.IsLinkedLocation(settings.LootManLocation, settings.WorkshopCaravan))
+        Return false
+    EndIf
     Return UninstallFlagsSet() && systemQuest.IsStopped() && settings.IsStopped() && mcmQuest.IsStopped()
 EndFunction
 
@@ -2159,15 +2194,15 @@ Function LifecycleCase(int mode)
         Observe("workshop_remaining", 0.0, settings.LootManWorkshopRef.GetItemCount(), 0.0)
         verified = UninstallCompleted()
     ElseIf (mode == 3)
-        ; Fresh-install suite admits only the real pre-install enabledValue.
-        If (!settings.IsNotInstalled || settings.IsInstalled || settings.IsUninstalled)
+        ; A pre-existing tape must not count as evidence of the install grant.
+        Form tape = Game.GetFormFromFile(0xFB6, "LootMan.esp")
+        If (!settings.IsNotInstalled || settings.IsInstalled || settings.IsUninstalled || !tape || player.GetItemCount(tape) != 0)
             caseHealthy = false
             Return
         EndIf
         systemQuest.Install()
         Utility.Wait(4.0)
-        Form tape = Game.GetFormFromFile(0xFB6, "LootMan.esp")
-        verified = settings.IsInstalled && settings.IsInitialized && !settings.IsNotInstalled && !settings.IsNotInitialized && !settings.IsUninstalled && player.GetItemCount(tape) >= 1
+        verified = settings.IsInstalled && settings.IsInitialized && !settings.IsNotInstalled && !settings.IsNotInitialized && !settings.IsUninstalled && player.GetItemCount(tape) == 1
     EndIf
     Observe("verified", 0.0, verified As Int, 1.0)
 EndFunction
@@ -2203,10 +2238,18 @@ Function OutdoorCase(int mode)
     If (mode == 1)
         distance = 4600.0
     ElseIf (mode == 3)
-        distance = 9000.0
+        distance = 7000.0
     EndIf
-    target = WorldSource("pencil", distance)
-    Utility.Wait(0.5)
+    SpawnPencilAt(distance)
+    If (!caseHealthy || !target.Is3DLoaded() || !target.GetParentCell() || !target.GetParentCell().IsAttached())
+        caseHealthy = false
+        Return
+    EndIf
+    float actualDistance = player.GetDistance(target)
+    If (actualDistance <= 0.0 || (actualDistance > 6000.0) != (mode == 3))
+        caseHealthy = false
+        Return
+    EndIf
     If (mode == 1)
         Observe("different_cell", 0.0, (target.GetParentCell() != player.GetParentCell()) As Int, 1.0)
         Observe("attached", 0.0, target.GetParentCell().IsAttached() As Int, 1.0)
@@ -2397,7 +2440,14 @@ Event OnTimer(int aiTimerID)
                 Finish(false, "helper_creation")
                 Return
             EndIf
-            player.RemoveItem(settings.BobbyPin, savedPinCount, true, pinStorage)
+            If (savedPinCount > 0)
+                player.RemoveItem(settings.BobbyPin, savedPinCount, true, pinStorage)
+            EndIf
+            pinsStored = pinStorage.GetItemCount(settings.BobbyPin) == savedPinCount && player.GetItemCount(settings.BobbyPin) == 0
+            If (!pinsStored)
+                Finish(false, "pin_storage")
+                Return
+            EndIf
             currentCase = LTMN2:SmokeData.First(suite)
             RunSuite()
             Return

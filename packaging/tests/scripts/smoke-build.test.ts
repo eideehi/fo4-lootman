@@ -13,6 +13,26 @@ const body = (name: string): string => {
  expect(match, `${name} function exists`).not.toBeNull(); return match![1];
 };
 describe("full smoke build and source boundaries (not gameplay evidence)", () => {
+ it("tests the timer reset through the setting change before the old timer can fire", () => {
+  const scheduler = body("SchedulerCase");
+  const change = scheduler.indexOf('SetFloat("WorkerInvokeInterval", 0.5)');
+  expect(change).toBeGreaterThan(scheduler.indexOf("systemQuest.ResetLootingTimer()"));
+  expect(scheduler.slice(change)).not.toContain("ResetLootingTimer()");
+  expect(scheduler).toContain("elapsed < 5.0");
+ });
+ it("checks outdoor placement and eligibility before interpreting pickup counts", () => {
+  const outdoor = body("OutdoorCase");
+  expect(outdoor).toContain("SpawnPencilAt(distance)");
+  expect(body("SpawnPencilAt")).toContain("spot.PlaceAtMe(output");
+  const setup = outdoor.slice(0, outdoor.indexOf("ExecutePass()"));
+  for (const field of ["target.Is3DLoaded()", "target.GetParentCell().IsAttached()", "player.GetDistance(target)", "6000.0"]) expect(setup).toContain(field);
+ });
+ it("checks the original pin transfer before removing test pins and requires a new install tape", () => {
+  expect(body("CleanCase")).toContain("If (pinsStored)");
+  expect(runner).toContain("pinsStored = pinStorage.GetItemCount(settings.BobbyPin) == savedPinCount");
+  expect(runner).toContain("player.GetItemCount(tape) != 0");
+  expect(runner).toContain("player.GetItemCount(tape) == 1");
+ });
  it("compiles four smoke classes, generated imports first and current product imports before installed classes", () => {
   const dirs = smokeImportDirs({ projectRoot: root, buildDirRoot: "/smoke/build", papyrusSourceDir: "/installed" } as Config, "/overlay");
   expect(dirs).toEqual(["/smoke/build/smoke/generated", path.join(root,"papyrus/smoke"),path.join(root,"papyrus/Scripts/Source/User"),"/overlay","/installed/User","/installed/Base"]);
@@ -121,6 +141,7 @@ describe("full smoke build and source boundaries (not gameplay evidence)", () =>
   expect(burst.indexOf("Utility.Wait(2.0)")).toBeLessThan(burst.indexOf("int[] delayed = ReadShipmentInventories(shipment)"));
   expect(burst).toContain('Observe("immediate_flags", 0.0, UninstallFlagsSet() As Int, 1.0)');
   expect(burst.indexOf("UninstallCompleted()")).toBeGreaterThan(burst.indexOf("Utility.Wait(2.0)"));
+  expect(body("UninstallCompleted")).toContain("settings.LootManLocation.GetAllLinkedLocations(settings.WorkshopCaravan)");
   for (const quest of ["systemQuest", "settings", "mcmQuest"]) expect(body("UninstallCompleted")).toContain(quest + ".IsStopped()");
   expect(burst).not.toMatch(/CleanCase\(|SetLogLevel\(|ExecutePass\(/);
   expect(burst).toContain('"run=" + token');
