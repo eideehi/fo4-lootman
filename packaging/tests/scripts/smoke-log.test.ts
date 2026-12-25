@@ -76,6 +76,14 @@ describe("V2 smoke log verifier with synthetic evidence", () => {
 		expect(() => verifySmokeLog(syntheticTrace(syntheticRows(suite)), token)).toThrow();
 		expect(() => verifySmokeLog(syntheticTrace(), token, suite)).toThrow();
 	});
+	it("accepts names in the spelling that the game's case-insensitive strings produce", () => {
+		const names = catalog.SMOKE_SCENARIOS.flatMap(entry => [entry.id, ...entry.checks.map(check => check.id)]);
+		expect(names.filter(name => name !== name.toLowerCase())).toEqual([]);
+		const spelled = syntheticTrace().replace("suite=all", "suite=All").replace(/check=([a-z])/g, (_, first: string) => `check=${first.toUpperCase()}`);
+		expect(spelled).not.toBe(syntheticTrace());
+		expect(verifySmokeLog(spelled, token, "all")).toEqual(verifySmokeLog(syntheticTrace(), token, "all"));
+		expect(() => verifySmokeLog(spelled.replace("status=PASS", "status=pass"), token, "all")).toThrow();
+	});
 	it("requires the stored holotape to reach the player and both inventories to be empty", () => {
 		const log = syntheticTrace(syntheticRows("uninstall"));
 		expect(verifySmokeLog(log, token, "uninstall")).toEqual({ token, cases: 1 });

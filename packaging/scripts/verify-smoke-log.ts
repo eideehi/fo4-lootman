@@ -32,6 +32,8 @@ export function verifySmokeLog(log: string, expectedToken: string, expectedSuite
 	const version = rows[start].version;
 	if (rows.slice(start).some(row => row.version !== version)) throw new Error("Interleaved smoke protocol versions");
 	const attempt = rows.slice(start).map(row => row.fields);
+	// Papyrus strings ignore case, so the game can write a name in another spelling, such as "check=Player".
+	for (const row of attempt) for (const key of ["suite", "case", "check"]) if (row[key]) row[key] = row[key].toLowerCase();
 	if (version === SMOKE_LOG_V2_PREFIX) return verifyV2(attempt, expectedToken, expectedSuite ?? "all");
 	if (expectedSuite !== undefined && expectedSuite !== "pickup") throw new Error("Wrong smoke suite: V1 only supports pickup");
 	return verifyV1(attempt, expectedToken);
