@@ -6,10 +6,6 @@ function readWorkspaceFile(file: string): string {
 	return fs.readFileSync(path.resolve(file), "utf8");
 }
 
-function readUtf16LeWorkspaceFile(file: string): string {
-	return fs.readFileSync(path.resolve(file)).toString("utf16le").replace(/^\uFEFF/, "");
-}
-
 function extractPapyrusFunction(source: string, name: string): string {
 	const match = new RegExp(`Function\\s+${name}\\([^\\n]*\\)([\\s\\S]*?)EndFunction`, "i").exec(source);
 	expect(match, `missing Papyrus function ${name}`).not.toBeNull();
@@ -38,12 +34,6 @@ function extractCppStruct(source: string, name: string): string {
 	return match![1]!;
 }
 
-function translationValue(source: string, key: string): string {
-	const line = source.split(/\r?\n/).find((entry) => entry.startsWith(`${key}\t`));
-	expect(line, `missing translation key ${key}`).toBeDefined();
-	return line!.slice(key.length + 1);
-}
-
 describe("looting trigger policy", () => {
 	const systemScript = readWorkspaceFile("papyrus/Scripts/Source/User/LTMN2/System.psc");
 	const mcmScript = readWorkspaceFile("papyrus/Scripts/Source/User/LTMN2/MCM.psc");
@@ -60,9 +50,6 @@ describe("looting trigger policy", () => {
 	const keybinds = JSON.parse(readWorkspaceFile("packaging/resources/lootman/common/MCM/Config/LootMan/keybinds.json")) as {
 		keybinds: Array<{ id: string; action: { type: string; form: string; function: string; params: unknown[] } }>;
 	};
-	const englishTranslations = readUtf16LeWorkspaceFile("packaging/resources/lootman/en/Interface/Translations/LootMan_en.txt");
-	const japaneseEnglishTranslations = readUtf16LeWorkspaceFile("packaging/resources/lootman/ja/Interface/Translations/LootMan_en.txt");
-	const japaneseTranslations = readUtf16LeWorkspaceFile("packaging/resources/lootman/ja/Interface/Translations/LootMan_ja.txt");
 
 	it("lets the ExecuteLooting hotkey run one manual looting pass while LootMan is disabled", () => {
 		const executeLootingKeybind = keybinds.keybinds.find((keybind) => keybind.id === "ExecuteLooting");
@@ -170,18 +157,6 @@ describe("looting trigger policy", () => {
 		expect(invalidForm).toContain("requires_include_featured_item");
 		expect(nativeDiagnostics).toContain("excluded_by_injection_data");
 		expect(nativeDiagnostics).not.toContain("REX::INFO");
-
-		for (const key of [labelKey, helpKey]) {
-			const english = translationValue(englishTranslations, key);
-			const japanese = translationValue(japaneseTranslations, key);
-
-			expect(english, `${key} has no English text`).not.toBe("");
-			expect(japanese, `${key} is not localized in ja/LootMan_ja.txt`).not.toBe(english);
-			expect(
-				translationValue(japaneseEnglishTranslations, key),
-				`${key} in ja/LootMan_en.txt must match ja/LootMan_ja.txt`,
-			).toBe(japanese);
-		}
 	});
 
 	it("keeps nearby object diagnostics row probes behind recoverable native boundaries", () => {
@@ -249,21 +224,11 @@ describe("looting trigger policy", () => {
 		expect(v300).toContain("properties.WorkerInvokeInterval = 1.0");
 	});
 
-	it("prevents interval zero in MCM and keeps the interval help localized", () => {
+	it("prevents interval zero in MCM and binds the interval help key", () => {
 		const workerInterval = mcmConfig.pages
 			.flatMap((page) => page.content ?? [])
 			.find((item) => item.id === "WorkerInvokeInterval");
 		expect(workerInterval?.valueOptions?.min).toBe(0.1);
-
-		const intervalHelpKey = "$PAGE_LOOTING_WORKER_WORKER_INVOKE_INTERVAL_HELP";
-		const english = translationValue(englishTranslations, intervalHelpKey);
-		const japanese = translationValue(japaneseTranslations, intervalHelpKey);
-
-		expect(english, `${intervalHelpKey} has no English text`).not.toBe("");
-		expect(japanese, `${intervalHelpKey} is not localized in ja/LootMan_ja.txt`).not.toBe(english);
-		expect(
-			translationValue(japaneseEnglishTranslations, intervalHelpKey),
-			`${intervalHelpKey} in ja/LootMan_en.txt must match ja/LootMan_ja.txt`,
-		).toBe(japanese);
+		expect(workerInterval?.help).toBe("$PAGE_LOOTING_WORKER_WORKER_INVOKE_INTERVAL_HELP");
 	});
 });

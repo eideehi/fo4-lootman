@@ -66,7 +66,7 @@ const shippedTranslationPaths: readonly string[] = [
 // and placeholder templates ("{name} [{value}]") are language neutral and stay as they are.
 const LATIN_WORD_PAIR = /[A-Za-z]+\s+[A-Za-z]+/;
 
-// R4 reference scan. Keys are referenced only as quoted string literals: config/keybinds
+// Keys are referenced as quoted string literals in config/keybinds
 // "text"/"help" fields, Papyrus message and label keys, and native ResolveText("$...") calls.
 // Verified: nothing in the tree builds a key by concatenation, so a literal scan is exact.
 const referenceFilePaths = [
@@ -97,11 +97,6 @@ function readReferenceSources(): string {
 		...referenceSearchRoots.flatMap((root) => collectFiles(root.dir, root.pattern)),
 	];
 	return files.map((file) => fs.readFileSync(path.resolve(file), "utf8")).join("\n");
-}
-
-function isReferenced(sources: string, key: string): boolean {
-	const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-	return new RegExp(`["'\`]${escaped}["'\`]`).test(sources);
 }
 
 describe("MCM translation coverage", () => {
@@ -141,12 +136,6 @@ describe("MCM translation coverage", () => {
 	it("serves the Japanese plugin the same Japanese text under both file names", () => {
 		// The ja plugin ships LootMan_en.txt as well, because the Japanese ESP is still loaded
 		// with the game language set to English; both names must resolve to the ja source.
-		const japaneseSource = readTranslationFile(japaneseSourcePath);
-		const sharedJapanese = readTranslationFile(sharedTranslationPath("ja"));
-		const japaneseEnglishOverride = readTranslationFile(japaneseEnglishOverridePath);
-
-		expect(sharedJapanese.table, sharedTranslationPath("ja")).toEqual(japaneseSource.table);
-		expect(japaneseEnglishOverride.table, japaneseEnglishOverridePath).toEqual(japaneseSource.table);
 		expect(
 			fs.readFileSync(japaneseEnglishOverridePath).equals(fs.readFileSync(japaneseSourcePath)),
 			`${japaneseEnglishOverridePath} must be byte-identical to ${japaneseSourcePath}`,
@@ -191,12 +180,17 @@ describe("MCM translation coverage", () => {
 		}
 	});
 
-	it("references every shipped translation key from the mod's own sources", () => {
+	it("ships exactly the translation keys referenced by the mod", () => {
 		const english = readTranslationFile(sharedTranslationPath("en"));
-		const sources = readReferenceSources();
+		const references = readReferenceSources().matchAll(/["'`](\$[A-Z0-9_]+)["'`]/g);
+		const keys = new Set(Array.from(references, (match) => match[1]));
+		expect(new Set(english.table.keys())).toEqual(keys);
+	});
 
-		const orphans = [...english.table.keys()].filter((key) => !isReferenced(sources, key));
-
-		expect(orphans, "translation keys no config, script, or native source refers to").toEqual([]);
+	it("keeps the workshop name placeholder in both named messages", () => {
+		const english = readTranslationFile(sharedTranslationPath("en"));
+		for (const key of ["$LTMN_SYSTEM_MESSAGE_LINKED_TO_WORKSHOP_NAMED", "$LTMN_SYSTEM_MESSAGE_UNLINKED_TO_WORKSHOP_NAMED"]) {
+			expect(english.table.get(key), key).toContain("{workshopName}");
+		}
 	});
 });

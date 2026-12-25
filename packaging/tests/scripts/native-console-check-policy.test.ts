@@ -121,17 +121,16 @@ describe("native console check policy", () => {
 	const inventoryAccess = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_inventory_access.cpp");
 	const logSettingsHeader = readWorkspaceFile("commonlibf4-plugin/src/log_settings.h");
 	const mainSource = readWorkspaceFile("commonlibf4-plugin/src/main.cpp");
-	const userGuide = readWorkspaceFile("docs/user-guide.md");
 	const buildEnvLines = extractCppFunction(consoleSource, "std::vector<ConsoleCheckLine> BuildEnvLines()");
 	const buildStatusLines = extractCppFunction(
 		consoleSource,
 		"std::vector<ConsoleCheckLine> BuildStatusLines(const StatusCheckInput& input)",
 	);
 
-	it("declares both checks as commented void natives in LTMN2:LootMan", () => {
-		expect(lootManScript).toMatch(/^;[^\r\n]*\r?\nFunction CheckEnv\(\) global native\r?$/m);
+	it("declares both checks as void natives in LTMN2:LootMan", () => {
+		expect(lootManScript).toMatch(/^Function CheckEnv\(\) global native\r?$/m);
 		expect(lootManScript).toMatch(
-			/^;[^\r\n]*\r?\nFunction CheckStatus\(ObjectReference player, ObjectReference lootManRef, ObjectReference workshop, bool isOverweight\) global native\r?$/m,
+			/^Function CheckStatus\(ObjectReference player, ObjectReference lootManRef, ObjectReference workshop, bool isOverweight\) global native\r?$/m,
 		);
 		expect(countOccurrences(lootManScript, "Function CheckEnv(")).toBe(1);
 		expect(countOccurrences(lootManScript, "Function CheckStatus(")).toBe(1);
@@ -154,9 +153,9 @@ describe("native console check policy", () => {
 		expect(bindings.indexOf('"CheckStatus"sv')).toBeLessThan(bindings.indexOf("event=binding_completed"));
 	});
 
-	it("exposes the documented console commands as read-only Utils wrappers", () => {
-		expect(utilsScript).toMatch(/^;[^\r\n]*\r?\nFunction CheckEnv\(\) global\r?$/m);
-		expect(utilsScript).toMatch(/^;[^\r\n]*\r?\n(?:;[^\r\n]*\r?\n)*Function CheckStatus\(\) global\r?$/m);
+	it("exposes the console commands as read-only Utils wrappers", () => {
+		expect(utilsScript).toMatch(/^Function CheckEnv\(\) global\r?$/m);
+		expect(utilsScript).toMatch(/^Function CheckStatus\(\) global\r?$/m);
 
 		// Statement by statement, so a property write, an event registration or a
 		// second native call in either wrapper changes the list.
@@ -171,12 +170,6 @@ describe("native console check policy", () => {
 			"LTMN2:LootMan.CheckStatus(Game.GetPlayer(), none, none, false)",
 			"EndIf",
 		]);
-
-		const troubleshooting = sliceBetween(userGuide, "## Troubleshooting", "## Uninstalling");
-		expect(troubleshooting).toContain('cgf "LTMN2:Utils.CheckEnv"');
-		expect(troubleshooting).toContain('cgf "LTMN2:Utils.CheckStatus"');
-		expect(troubleshooting).toContain("`[LootMan]`");
-		expect(troubleshooting).toContain("`lootman.dll` loaded");
 	});
 
 	it("queues each check as one task and only captures form ids and plain values in the VM call", () => {

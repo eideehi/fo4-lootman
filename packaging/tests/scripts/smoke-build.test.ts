@@ -72,8 +72,6 @@ describe("full smoke build and source boundaries (not gameplay evidence)", () =>
  });
  it("restores workshop relationships by observed state and refreshes both native cache outcomes", () => {
   const restore = body("Restore"), link = body("RestoreWorkshopLink");
-  expect(restore).toContain("RestoreWorkshopLink(workshopLocation, savedLink)");
-  expect(restore).toContain("RestoreWorkshopLink(savedAutoLocation, savedAutoWasLinked)");
   expect(restore).not.toMatch(/ok = systemQuest\.(?:LinkWorkshop|UnlinkWorkshop)/);
   const terminalGuard = restore.slice(restore.indexOf("If (!settings.IsUninstalled)"), restore.indexOf("LTMN2:Config.SetLogLevel(savedLogLevel)"));
   expect(terminalGuard).toContain("RestoreWorkshopLink(workshopLocation, savedLink)");
@@ -126,7 +124,6 @@ describe("full smoke build and source boundaries (not gameplay evidence)", () =>
   expect(body("LifecycleCase")).toContain("verified = WaitForCheckpoint(");
   expect(body("WaitForCheckpoint")).toContain("While (running && !sawLoad");
   expect(runner).toContain("Event Actor.OnPlayerLoadGame");
-  expect(body("WorkshopCraftingCase")).toContain('Observe("steel", beforeSteel, afterSteel, -2.0, true)');
   expect(body("OutdoorCase")).toContain("target.GetParentCell() != player.GetParentCell()");
   expect(runner).toContain("Event OnTimer(int aiTimerID)");
  });

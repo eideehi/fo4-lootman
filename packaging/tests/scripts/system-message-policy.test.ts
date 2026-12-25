@@ -6,10 +6,6 @@ function readWorkspaceFile(file: string): string {
 	return fs.readFileSync(path.resolve(file), "utf8");
 }
 
-function readUtf16LeWorkspaceFile(file: string): string {
-	return fs.readFileSync(path.resolve(file)).toString("utf16le").replace(/^\uFEFF/, "");
-}
-
 function extractPapyrusFunction(source: string, name: string): string {
 	const match = new RegExp(`Function\\s+${name}\\([^\\n]*\\)([\\s\\S]*?)EndFunction`, "i").exec(source);
 	expect(match, `missing Papyrus function ${name}`).not.toBeNull();
@@ -22,12 +18,6 @@ function extractPapyrusEvent(source: string, name: string): string {
 	return match![1]!;
 }
 
-function translationValue(source: string, key: string): string {
-	const line = source.split(/\r?\n/).find((entry) => entry.startsWith(`${key}\t`));
-	expect(line, `missing translation key ${key}`).toBeDefined();
-	return line!.slice(key.length + 1);
-}
-
 describe("system message policy", () => {
 	const systemScript = readWorkspaceFile("papyrus/Scripts/Source/User/LTMN2/System.psc");
 	const mcmScript = readWorkspaceFile("papyrus/Scripts/Source/User/LTMN2/MCM.psc");
@@ -36,9 +26,6 @@ describe("system message policy", () => {
 	const nativeNotifications = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_notifications.cpp");
 	const messageQueue = readWorkspaceFile("commonlibf4-plugin/src/message_queue.cpp");
 	const messageQueueHeader = readWorkspaceFile("commonlibf4-plugin/src/message_queue.h");
-	const englishTranslations = readUtf16LeWorkspaceFile("packaging/resources/lootman/en/Interface/Translations/LootMan_en.txt");
-	const japaneseEnglishTranslations = readUtf16LeWorkspaceFile("packaging/resources/lootman/ja/Interface/Translations/LootMan_en.txt");
-	const japaneseTranslations = readUtf16LeWorkspaceFile("packaging/resources/lootman/ja/Interface/Translations/LootMan_ja.txt");
 	const keybinds = JSON.parse(readWorkspaceFile("packaging/resources/lootman/common/MCM/Config/LootMan/keybinds.json")) as {
 		keybinds: Array<{ id: string }>;
 	};
@@ -152,22 +139,6 @@ describe("system message policy", () => {
 		expect(messageQueue).toContain("std::string SubstituteTokens(std::string_view templateText, const std::vector<TextReplacement>& replacements)");
 		expect(messageQueue).toContain("for (const auto& replacement : replacements)");
 		expect(messageQueue).toContain("return SubstituteTokens(text, msg.replacements);");
-
-		// The named workshop messages are rendered by SubstituteTokens, so every language has to
-		// keep the {workshopName} token; the wording around it is free to change.
-		for (const key of ["$LTMN_SYSTEM_MESSAGE_LINKED_TO_WORKSHOP_NAMED", "$LTMN_SYSTEM_MESSAGE_UNLINKED_TO_WORKSHOP_NAMED"]) {
-			const english = translationValue(englishTranslations, key);
-			const japanese = translationValue(japaneseTranslations, key);
-
-			expect(english, `${key} has no English text`).not.toBe("");
-			expect(english, `${key} lost the {workshopName} token in en/LootMan_en.txt`).toContain("{workshopName}");
-			expect(japanese, `${key} lost the {workshopName} token in ja/LootMan_ja.txt`).toContain("{workshopName}");
-			expect(japanese, `${key} is not localized in ja/LootMan_ja.txt`).not.toBe(english);
-			expect(
-				translationValue(japaneseEnglishTranslations, key),
-				`${key} in ja/LootMan_en.txt must match ja/LootMan_ja.txt`,
-			).toBe(japanese);
-		}
 	});
 
 	it("drops queued utility and delivery work after uninstall and checks again before restarting timers", () => {

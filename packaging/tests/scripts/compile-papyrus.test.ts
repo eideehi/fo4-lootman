@@ -256,6 +256,20 @@ describe("compilePapyrus", () => {
 		await expect(compilePapyrus(config)).rejects.toThrow("Papyrus F4SE source directory not found.");
 	});
 
+	it.each([
+		["UI", "IsMenuOpen"],
+		["F4SE", "GetPluginVersion"],
+	])("rejects an overlay missing %s.%s before invoking the compiler", async (script, symbol) => {
+		const root = createTempDir();
+		dirs.push(root);
+		const { config } = seedCompileLayout(root);
+		const execaFn = vi.fn();
+		fs.outputFileSync(path.join(config.papyrusSourceDir, "F4SE", `${script}.psc`), `ScriptName ${script}`);
+
+		await expect(compilePapyrus(config, { execaFn })).rejects.toThrow(`${script}.${symbol}`);
+		expect(execaFn).not.toHaveBeenCalled();
+	});
+
 	it("compiles changed scripts, updates hash cache, and deploys pex", async () => {
 		const root = createTempDir();
 		dirs.push(root);

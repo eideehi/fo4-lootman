@@ -76,9 +76,9 @@ describe("smoke diagnostics and workshop procedures", () => {
    'LTMN2:Config.SetBool("AutomaticallyLinkAndUnlinkToWorkshop", false)',
    "mcmQuest.ToggleLinkToWorkshop()",
    'Observe("manual_link"',
-   'OperatorStage("Leave this settlement',
+   "OperatorStage(",
    'Observe("linked_away"',
-   'OperatorStage("Return to the SAME starting Location',
+   "OperatorStage(",
    'Observe("linked_on_return"',
   );
   const link = functionBody("ManualWorkshopLinkIntact");

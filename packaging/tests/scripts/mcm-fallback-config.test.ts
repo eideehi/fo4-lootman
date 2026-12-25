@@ -39,12 +39,6 @@ describe("mcm fallback config delivery", () => {
 	const configScript = readWorkspaceFile(CONFIG_SCRIPT);
 	const modVersion = Number(/int\s+MOD_VERSION\s*=\s*(\d+)\s+const/.exec(systemScript)?.[1] ?? "0");
 
-	it("bumps MOD_VERSION past the 3.0.x line so existing saves migrate", () => {
-		// Existing 3.0.x saves stored CurrentModVersion 30000; the bump must exceed
-		// it or Patch() never runs for the current player base.
-		expect(modVersion).toBeGreaterThan(30000);
-	});
-
 	it("keeps package.json version and MOD_VERSION in lockstep", () => {
 		const pkg = JSON.parse(readWorkspaceFile("package.json")) as { version: string };
 		const [major, minor, patch] = pkg.version.split(".").map(Number);

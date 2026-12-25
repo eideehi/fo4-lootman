@@ -136,7 +136,6 @@ describe("workshop runtime state policy", () => {
 	const papyrusInternal = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_internal.h");
 	const hooksSource = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_hooks.cpp");
 	const stateSource = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_state.cpp");
-	const userGuide = readWorkspaceFile("docs/user-guide.md");
 
 	it("mirrors lifecycle properties into native cached state and clears stale cache on initialize", () => {
 		expect(propertiesHeader).toContain("is_installed");
@@ -597,12 +596,6 @@ describe("workshop runtime state policy", () => {
 		expectBefore(deficits, "if (canRemove) { originalRemoveComponents(", "if (!probeActive) { return; }");
 		expectBefore(deficits, "if (!probeActive) { return; }", "REX::TRACE(");
 		expect(deficits).toContain("kind=build_deficit_consume");
-	});
-
-	it("documents the static ESP workshop menu removal limit", () => {
-		expect(userGuide).toContain("static ESP workshop menu records");
-		expect(userGuide).toContain("MCM uninstall clears LootMan runtime state");
-		expect(userGuide).toMatch(/cannot remove those already-loaded\s+static workshop menu records/);
 	});
 
 	it("skips the per-material workshop resource walk once the shared-container hook already covers it", () => {

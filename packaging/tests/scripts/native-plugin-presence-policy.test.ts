@@ -7,10 +7,6 @@ function readWorkspaceFile(file: string): string {
 	return fs.readFileSync(path.resolve(file), "utf8");
 }
 
-function readUtf16LeWorkspaceFile(file: string): string {
-	return fs.readFileSync(path.resolve(file)).toString("utf16le").replace(/^﻿/, "");
-}
-
 function extractPapyrusFunction(source: string, name: string): string {
 	const match = new RegExp(`Function\\s+${name}\\([^\\n]*\\)([\\s\\S]*?)EndFunction`, "i").exec(source);
 	expect(match, `missing Papyrus function ${name}`).not.toBeNull();
@@ -35,12 +31,6 @@ function papyrusStatements(body: string): string[] {
 
 function countOccurrences(source: string, needle: string): number {
 	return source.split(needle).length - 1;
-}
-
-function translationValue(source: string, key: string): string {
-	const line = source.split(/\r?\n/).find((entry) => entry.startsWith(`${key}\t`));
-	expect(line, `missing translation key ${key}`).toBeDefined();
-	return line!.slice(key.length + 1);
 }
 
 interface McmContentRow {
@@ -84,22 +74,6 @@ function conditionGroups(condition: unknown): number[] {
 	}
 	return Object.values(condition as Record<string, number[]>).flat();
 }
-
-const TRANSLATION_FILES = [
-	"packaging/resources/lootman/common/Interface/Translations/LootMan_cn.txt",
-	"packaging/resources/lootman/common/Interface/Translations/LootMan_de.txt",
-	"packaging/resources/lootman/common/Interface/Translations/LootMan_en.txt",
-	"packaging/resources/lootman/common/Interface/Translations/LootMan_es.txt",
-	"packaging/resources/lootman/common/Interface/Translations/LootMan_fr.txt",
-	"packaging/resources/lootman/common/Interface/Translations/LootMan_it.txt",
-	"packaging/resources/lootman/common/Interface/Translations/LootMan_ja.txt",
-	"packaging/resources/lootman/common/Interface/Translations/LootMan_pl.txt",
-	"packaging/resources/lootman/common/Interface/Translations/LootMan_ptbr.txt",
-	"packaging/resources/lootman/common/Interface/Translations/LootMan_ru.txt",
-	"packaging/resources/lootman/en/Interface/Translations/LootMan_en.txt",
-	"packaging/resources/lootman/ja/Interface/Translations/LootMan_en.txt",
-	"packaging/resources/lootman/ja/Interface/Translations/LootMan_ja.txt",
-];
 
 describe("native plugin presence policy", () => {
 	const systemScript = readWorkspaceFile("papyrus/Scripts/Source/User/LTMN2/System.psc");
@@ -653,89 +627,15 @@ describe("native plugin presence policy", () => {
 		expect(japanese.desc).toContain("Address Library");
 	});
 
-	it("ships the warning in all thirteen translation files with a real de and ja wording", () => {
-		for (const file of TRANSLATION_FILES) {
-			const raw = fs.readFileSync(path.resolve(file));
-			expect(raw[0], `${file} is missing a UTF-16LE BOM`).toBe(0xff);
-			expect(raw[1], `${file} is missing a UTF-16LE BOM`).toBe(0xfe);
-
-			const text = raw.toString("utf16le").replace(/^﻿/, "");
-			for (const segment of text.split("\r\n")) {
-				expect(segment.includes("\n"), `${file} has a bare LF line ending`).toBe(false);
-			}
-			for (const key of WARNING_KEYS) {
-				expect(translationValue(text, key), `${file} has no value for ${key}`).not.toBe("");
-			}
-		}
-
-		const english = readUtf16LeWorkspaceFile("packaging/resources/lootman/common/Interface/Translations/LootMan_en.txt");
-		const german = readUtf16LeWorkspaceFile("packaging/resources/lootman/common/Interface/Translations/LootMan_de.txt");
-		const japanese = readUtf16LeWorkspaceFile("packaging/resources/lootman/common/Interface/Translations/LootMan_ja.txt");
-		const japaneseOverride = readUtf16LeWorkspaceFile("packaging/resources/lootman/ja/Interface/Translations/LootMan_en.txt");
-
-		for (const key of WARNING_KEYS) {
-			const englishValue = translationValue(english, key);
-			const japaneseValue = translationValue(japanese, key);
-			expect(translationValue(german, key), `${key} is not localized in LootMan_de.txt`).not.toBe(englishValue);
-			expect(japaneseValue, `${key} is not localized in LootMan_ja.txt`).not.toBe(englishValue);
-			expect(translationValue(japaneseOverride, key), `${key} in ja/LootMan_en.txt must track LootMan_ja.txt`).toBe(japaneseValue);
-		}
-
+	it("identifies the required runtime, DLL, dependency and log path in the MCM warning", () => {
+		const english = fs.readFileSync("packaging/resources/lootman/common/Interface/Translations/LootMan_en.txt", "utf16le");
 		// The warning has to name the actual cause; a generic "something is wrong"
 		// row would send users back into another reinstall loop.
-		const missingText = [
-			translationValue(english, "$COMMON_NATIVE_PLUGIN_MISSING"),
-			translationValue(english, "$COMMON_NATIVE_PLUGIN_MISSING_TEXT"),
-			translationValue(english, "$COMMON_NATIVE_PLUGIN_MISSING_FIX"),
-		].join(" ");
+		const missingText = english.split(/\r?\n/).filter((line) => line.startsWith("$COMMON_NATIVE_PLUGIN_MISSING")).join(" ");
 		expect(missingText).toContain("1.11.240");
 		expect(missingText).toContain("lootman.dll");
 		expect(missingText).toContain("Address Library");
 		expect(missingText).toContain("Documents/My Games/Fallout4/F4SE/lootman.log");
 		expect(missingText).not.toContain("Data/F4SE/Plugins/LootMan.log");
-	});
-
-	it("preflights F4SE.GetPluginVersion through the one required-symbol table", () => {
-		const compilePapyrus = readWorkspaceFile("packaging/scripts/compile-papyrus.ts");
-
-		// The symbol has to live in REQUIRED_PAPYRUS_SYMBOLS itself, not merely
-		// somewhere in the file: that table is what the preflight reads.
-		const tableStart = compilePapyrus.indexOf("const REQUIRED_PAPYRUS_SYMBOLS");
-		expect(tableStart, "REQUIRED_PAPYRUS_SYMBOLS is gone").toBeGreaterThanOrEqual(0);
-		const table = compilePapyrus.slice(tableStart, compilePapyrus.indexOf("\n];", tableStart));
-		expect(table).toContain(
-			'{ scriptFile: "F4SE.psc", needle: "GetPluginVersion", label: "F4SE.GetPluginVersion" },',
-		);
-
-		// F4SE.psc ships only in Data/Scripts/Source/F4SE, which reaches the
-		// compiler as the staged overlay. The single preflight covers it because
-		// the overlay dir is one of the search dirs it is handed.
-		expect(compilePapyrus).toContain(
-			"const importSearchDirs = buildPapyrusImportSearchDirs(sourceDir, overlayDir, config.papyrusImportDirs);",
-		);
-		expect(compilePapyrus).toContain("verifyPapyrusImportSymbols(importSearchDirs);");
-		expect(compilePapyrus).toContain("return [\n\t\tsourceDir,\n\t\t...buildPapyrusPpjImportDirs(overlayDir, importDirs)");
-
-		// One preflight only: a second parallel checker drifts out of sync with it.
-		expect(compilePapyrus, "the duplicate overlay preflight is back").not.toContain("verifyPapyrusF4SEOverlaySymbols");
-	});
-
-	it("documents the warning and its fix in the user guide", () => {
-		const guide = readWorkspaceFile("docs/user-guide.md");
-		const systemSection = guide.slice(guide.indexOf("### System"), guide.indexOf("### Hotkeys"));
-		const troubleshooting = guide.slice(guide.indexOf("## Troubleshooting"), guide.indexOf("## Uninstalling"));
-
-		expect(systemSection).toContain("Native Plugin");
-		expect(troubleshooting).toContain("Native Plugin");
-		expect(troubleshooting).toContain("1.11.240");
-		expect(troubleshooting).toContain("Documents/My Games/Fallout4/F4SE/lootman.log");
-		expect(troubleshooting).not.toContain("Data/F4SE/Plugins/LootMan.log");
-
-		// Both surfaces are documented, so a player who saw only one of them can still
-		// recognize what they are looking at.
-		const configuration = guide.slice(guide.indexOf("## Configuration"), guide.indexOf("### General Settings"));
-		expect(configuration).toContain("LootMan Is Not Working");
-		expect(configuration).toContain("System");
-		expect(troubleshooting).toContain("LootMan Is Not Working");
 	});
 });

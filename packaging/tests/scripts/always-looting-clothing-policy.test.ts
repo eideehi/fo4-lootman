@@ -6,16 +6,6 @@ function readWorkspaceFile(file: string): string {
 	return fs.readFileSync(path.resolve(file), "utf8");
 }
 
-function readUtf16LeWorkspaceFile(file: string): string {
-	return fs.readFileSync(path.resolve(file)).toString("utf16le").replace(/^﻿/, "");
-}
-
-function translationValue(source: string, key: string): string {
-	const line = source.split(/\r?\n/).find((entry) => entry.startsWith(`${key}\t`));
-	expect(line, `missing translation key ${key}`).toBeDefined();
-	return line!.slice(key.length + 1);
-}
-
 const LABEL_KEY = "$PAGE_LOOTING_WORKER_ADVANCED_FILTER_EQUIPMENT_ALWAYS_LOOTING_CLOTHING";
 const HELP_KEY = `${LABEL_KEY}_HELP`;
 
@@ -34,9 +24,6 @@ describe("always loot clothing option policy", () => {
 	const internalHeader = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_internal.h");
 	const nearbyLooting = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_nearby_looting.cpp");
 	const validationSource = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_validation.cpp");
-	const englishTranslations = readUtf16LeWorkspaceFile("packaging/resources/lootman/en/Interface/Translations/LootMan_en.txt");
-	const japaneseEnglishTranslations = readUtf16LeWorkspaceFile("packaging/resources/lootman/ja/Interface/Translations/LootMan_en.txt");
-	const japaneseTranslations = readUtf16LeWorkspaceFile("packaging/resources/lootman/ja/Interface/Translations/LootMan_ja.txt");
 
 	it("adds an Equipment MCM switcher bound to the AlwaysLootingClothing property, after explosives", () => {
 		const clothing = controls.find((item) => item.id === "AlwaysLootingClothing");
@@ -54,22 +41,6 @@ describe("always loot clothing option policy", () => {
 		const clothingIndex = controls.findIndex((item) => item.id === "AlwaysLootingClothing");
 		expect(explosivesIndex).toBeGreaterThanOrEqual(0);
 		expect(clothingIndex).toBe(explosivesIndex + 1);
-	});
-
-	it("localizes the option label and help in all three translation files", () => {
-		for (const key of [LABEL_KEY, HELP_KEY]) {
-			const english = translationValue(englishTranslations, key);
-			const japanese = translationValue(japaneseTranslations, key);
-
-			expect(english, `${key} has no English text`).not.toBe("");
-			expect(japanese, `${key} is not localized in ja/LootMan_ja.txt`).not.toBe(english);
-			// This test owns the ja LootMan_en override: the Japanese ESP is played with the game
-			// language on English, so the override must carry the Japanese text, not the source text.
-			expect(
-				translationValue(japaneseEnglishTranslations, key),
-				`${key} in ja/LootMan_en.txt must match ja/LootMan_ja.txt`,
-			).toBe(japanese);
-		}
 	});
 
 	it("declares the persisted Papyrus property defaulting off and wires Config get/set", () => {

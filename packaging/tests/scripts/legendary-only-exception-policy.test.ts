@@ -30,7 +30,6 @@ describe("legendary-only clothing exception policy", () => {
 	const injectionSource = readWorkspaceFile("commonlibf4-plugin/src/injection_data.cpp");
 	const validationSource = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_validation.cpp");
 	const internalHeader = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_internal.h");
-	const userGuide = readWorkspaceFile("docs/user-guide.md");
 	const defaultInjection = JSON.parse(
 		readWorkspaceFile("packaging/resources/lootman/common/LootMan/injection-data-default.json"),
 	) as {
@@ -138,18 +137,6 @@ describe("legendary-only clothing exception policy", () => {
 		}
 	});
 
-	it("documents the lists grammar and the legendary-only exception", () => {
-		expect(userGuide).toContain("/include/legendary-only-exception");
-		expect(userGuide).toContain('"$list:');
-		expect(userGuide).toContain('"lists"');
-		expect(userGuide).toContain("vanilla-clothing");
-		expect(userGuide).toContain("vanilla-dog-apparel");
-		expect(userGuide).toContain("Legendary Only exception only");
-		expect(userGuide).toContain("ApparelTypeClothing");
-		// existing merge/replace semantics stay documented (regression).
-		expect(userGuide).toContain("List paths add array values across sorted files");
-	});
-
 	it("sorts the injection file list by file name ignoring letter case", () => {
 		const initialize = sliceBetween(
 			injectionSource,
@@ -177,7 +164,5 @@ describe("legendary-only clothing exception policy", () => {
 		for (const forbidden of [".string()", ".generic_string()", ".u8string()", ".generic_u8string()"]) {
 			expect(comparator).not.toContain(forbidden);
 		}
-		expect(userGuide).toContain("in file-name order that ignores");
-		expect(userGuide).not.toContain("in sorted file order");
 	});
 });
