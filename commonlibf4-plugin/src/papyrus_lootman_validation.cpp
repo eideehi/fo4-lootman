@@ -191,6 +191,17 @@ namespace papyrus_lootman
 		if (ref->IsPlayerRef()) return false;
 		if (ref->IsWater()) return false;
 
+		auto* form = baseForm ? baseForm : ref->GetObjectReference();
+		if (!form)
+		{
+			return false;
+		}
+		const auto formType = form->GetFormType();
+		if (formType != ENUM_FORM_ID::kNPC_ && !ref->Get3D())
+		{
+			return false;
+		}
+
 		auto* placementHandle = Workshop::GetPlacementItem();
 		if (placementHandle && *placementHandle && *placementHandle == ref->GetHandle())
 		{
@@ -224,12 +235,6 @@ namespace papyrus_lootman
 			return false;
 		}
 
-		auto* form = baseForm ? baseForm : ref->GetObjectReference();
-		if (!form)
-		{
-			return false;
-		}
-
 		if (!ref->extraList)
 		{
 			const auto name = ref->GetDisplayFullName();
@@ -240,7 +245,6 @@ namespace papyrus_lootman
 			return true;
 		}
 
-		auto formType = form->GetFormType();
 		if (!IsFormTypeMatch(formType, ENUM_FORM_ID::kCONT) &&
 		    !IsFormTypeMatch(formType, ENUM_FORM_ID::kNPC_))
 		{

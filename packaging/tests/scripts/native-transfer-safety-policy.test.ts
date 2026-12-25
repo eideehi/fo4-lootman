@@ -350,6 +350,18 @@ describe("native transfer safety policy", () => {
 		expect(containers + validation).not.toMatch(/EditorID/);
 	});
 
+	it("skips references without 3D, except actors, before any costlier reference check", () => {
+		const validation = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_validation.cpp"));
+		const validObject = validation.slice(validation.indexOf("bool IsValidObject("), validation.indexOf("bool IsAllowedUniqueItem("));
+		const loaded = validObject.indexOf("if (formType != ENUM_FORM_ID::kNPC_ && !ref->Get3D()) { return false; }");
+		expect(loaded).toBeGreaterThanOrEqual(0);
+		for (const later of ["Workshop::GetPlacementItem()", "TryHasReferenceKeywordSafe(", "if (!ref->extraList)", "return true;"]) {
+			expect(validObject.indexOf(later), later).toBeGreaterThan(loaded);
+		}
+		const looting = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_nearby_looting.cpp"));
+		expect(looting.match(/TryIsValidObjectSafe\(/g)).toHaveLength(2);
+	});
+
 	it("does not account unverified deferred ammo as delivered to a non-player destination", () => {
 		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_loot_actions.cpp");
 		const start = source.indexOf("bool TryLootDeferredActivationAmmoReference(");
