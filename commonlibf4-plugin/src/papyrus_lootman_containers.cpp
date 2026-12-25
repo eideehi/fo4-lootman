@@ -1,30 +1,13 @@
 #include "papyrus_lootman_internal.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace papyrus_lootman
 {
 	using namespace RE;
-
-	bool StartsWithAscii(const char* value, const char* prefix)
-	{
-		if (!value || !prefix)
-		{
-			return false;
-		}
-
-		while (*prefix != '\0')
-		{
-			if (*value == '\0' || *value != *prefix)
-			{
-				return false;
-			}
-			++value;
-			++prefix;
-		}
-		return true;
-	}
 
 	struct InventoryItemDisplayNameCallContext
 	{
@@ -65,30 +48,33 @@ namespace papyrus_lootman
 		return GetFormName(fallbackForm);
 	}
 
-	bool IsSpecialContainerEditorID(const char* editorID)
+	static bool IsSamePath(std::string_view lhs, std::string_view rhs)
 	{
-		return StartsWithAscii(editorID, "WorkshopResourceContainer") ||
-		       StartsWithAscii(editorID, "Pipboy");
+		const auto normalize = [](char ch) {
+			if (ch == '/') return '\\';
+			return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch;
+		};
+		return std::ranges::equal(lhs, rhs, {}, normalize, normalize);
 	}
 
-	bool IsSpecialContainerReference(TESObjectREFR* ref, TESForm* baseForm)
+	// Containers built on the editor marker are never visible to the player: the game keeps
+	// vendor stock and quest items in them, often under the floor. Their 3D still counts as
+	// loaded, so only the model tells them apart from an ordinary container.
+	bool IsInvisibleContainerForm(const TESForm* form)
 	{
-		if (!ref)
+		const auto* container = form ? form->As<TESObjectCONT>() : nullptr;
+		const auto* model = container ? container->GetModel() : nullptr;
+		if (!model)
 		{
 			return false;
 		}
 
-		auto* form = baseForm ? baseForm : ref->GetObjectReference();
-		if (!form || form->GetFormType() != ENUM_FORM_ID::kCONT)
+		constexpr std::string_view root = "Meshes\\";
+		std::string_view path = model;
+		if (IsSamePath(path.substr(0, root.size()), root))
 		{
-			return false;
+			path.remove_prefix(root.size());
 		}
-
-		if (IsSpecialContainerEditorID(GetFormEditorIDOrEmpty(form)))
-		{
-			return true;
-		}
-
-		return IsSpecialContainerEditorID(GetFormEditorIDOrEmpty(ref));
+		return IsSamePath(path, "Markers\\EditorMarkers\\ContainerMarker.nif");
 	}
 }

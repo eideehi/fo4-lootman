@@ -296,7 +296,7 @@ namespace papyrus_lootman
 		const RE::BGSInventoryItem& item,
 		RE::TESForm* fallbackForm,
 		std::uint32_t stackIndex);
-	bool IsSpecialContainerReference(RE::TESObjectREFR* ref, RE::TESForm* baseForm = nullptr);
+	bool IsInvisibleContainerForm(const RE::TESForm* form);
 	void QueueLootItemNotification(
 		RE::TESForm* form,
 		const std::string& itemName,

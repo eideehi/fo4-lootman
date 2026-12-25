@@ -331,6 +331,25 @@ describe("native transfer safety policy", () => {
 		expect(validation).toContain("if (IsLinkedToWorkshop(ref)) { return false; }");
 	});
 
+	it("never loots containers that use the invisible editor marker model", () => {
+		const containers = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_containers.cpp"));
+		const helpers = containers.slice(containers.indexOf("static bool IsSamePath("));
+		// Case and slash direction are folded on both sides, and a leading Meshes folder is optional.
+		expect(helpers).toContain("if (ch == '/') return '\\\\'; return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch;");
+		expect(helpers).toContain("return std::ranges::equal(lhs, rhs, {}, normalize, normalize);");
+		expect(helpers).toContain('constexpr std::string_view root = "Meshes\\\\";');
+		expect(helpers).toContain("if (IsSamePath(path.substr(0, root.size()), root)) { path.remove_prefix(root.size()); }");
+		expect(helpers).toContain('return IsSamePath(path, "Markers\\\\EditorMarkers\\\\ContainerMarker.nif");');
+
+		const validation = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_validation.cpp"));
+		const lootableForm = validation.slice(validation.indexOf("bool IsLootableForm("), validation.indexOf("bool TryIsLootableFormSafe("));
+		expect(lootableForm).toContain("if (IsInvisibleContainerForm(form)) { return false; }");
+		const looting = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_nearby_looting.cpp"));
+		expect(looting.match(/TryIsLootableFormSafe\(/g)).toHaveLength(2);
+		// Container editor IDs are not kept at runtime, so a rule based on them never matches.
+		expect(containers + validation).not.toMatch(/EditorID/);
+	});
+
 	it("does not account unverified deferred ammo as delivered to a non-player destination", () => {
 		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_loot_actions.cpp");
 		const start = source.indexOf("bool TryLootDeferredActivationAmmoReference(");

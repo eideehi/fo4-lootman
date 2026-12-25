@@ -545,6 +545,10 @@ namespace papyrus_lootman
 			{
 				return false;
 			}
+			if (IsInvisibleContainerForm(form))
+			{
+				return false;
+			}
 			if (vendor_chest::IsVendorChest(form->formID))
 			{
 				return false;
@@ -872,10 +876,6 @@ namespace papyrus_lootman
 
 		if (formType == ENUM_FORM_ID::kCONT)
 		{
-			if (IsSpecialContainerReference(ref, form))
-			{
-				return false;
-			}
 			if (IsLinkedToWorkshop(ref))
 			{
 				return false;
