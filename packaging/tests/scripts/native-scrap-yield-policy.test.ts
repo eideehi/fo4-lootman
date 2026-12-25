@@ -42,6 +42,12 @@ function collectBody(source: string): string {
 // identical items happen to share a stack, which the per-item scrapping before the
 // native port never did.
 describe("native scrap yield policy", () => {
+	it("excludes loose mods and items without components before scanning junk stacks", () => {
+		const misc = between(collectBody(readScrapSource()), "TESObjectMISC* miscObject", "const bool hasFavoriteStack");
+		expect(code(misc)).toContain(code("if (misc && misc->componentData && !misc->IsLooseMod()) { miscObject = misc; }"));
+		expect(code(misc)).toContain(code("}) || !miscObject) { continue; }"));
+	});
+
 	it("collects weapon and armor components for one item, not for the whole stack", () => {
 		const collect = collectBody(readScrapSource());
 		const equipment = collect.slice(collect.indexOf("baseComponentData.clear();"));

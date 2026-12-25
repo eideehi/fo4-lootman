@@ -309,7 +309,13 @@ namespace papyrus_lootman
 			if (formType == ENUM_FORM_ID::kMISC)
 			{
 				TESObjectMISC* miscObject = nullptr;
-				if (!TryReadEngineData([&] { miscObject = form->As<TESObjectMISC>(); }) || !miscObject)
+				if (!TryReadEngineData([&] {
+					auto* misc = form->As<TESObjectMISC>();
+					if (misc && misc->componentData && !misc->IsLooseMod())
+					{
+						miscObject = misc;
+					}
+				}) || !miscObject)
 				{
 					continue;
 				}
