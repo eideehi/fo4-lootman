@@ -442,6 +442,14 @@ ObjectReference Function WorldSource(string specimen, float distance = 80.0, boo
     Return ref
 EndFunction
 
+Function WaitLoaded(ObjectReference ref)
+    float until = Utility.GetCurrentRealTime() + 3.0
+    Utility.Wait(0.2)
+    While (!ref.Is3DLoaded() && Utility.GetCurrentRealTime() < until)
+        Utility.Wait(0.05)
+    EndWhile
+EndFunction
+
 Function ExecutePass()
     Utility.Wait(0.35)
     mcmQuest.ExecuteLooting()
@@ -542,7 +550,12 @@ Function GuardCase(string specimen, int mode)
     output = OutputFor(specimen)
     firstBefore = player.GetItemCount(output)
     SetupControl()
-    target = WorldSource(specimen, 80.0, mode == 7)
+    If (mode == 6)
+        ; Unscrappable protects scrapping, rather than world pickup: never enable the world copy.
+        target = Spawn(LTMN2:SmokeData.Item(specimen))
+    Else
+        target = WorldSource(specimen, 80.0, mode == 7)
+    EndIf
     int wanted = 0
     If (mode == 0)
         target.SetActorOwner(LTMN2:SmokeData.Item("actor") As ActorBase)
@@ -552,8 +565,6 @@ Function GuardCase(string specimen, int mode)
     ElseIf (mode == 2)
         target.BlockActivation(true)
     ElseIf (mode == 6)
-        ; Unscrappable protects scrapping, rather than world pickup.
-        target.DisableNoWait()
         source.AddItem(LTMN2:SmokeData.Item(specimen), 1, true)
         int[] ignored = LTMN2:LootMan.ScrapInventoryItemsWithResults(source, destination, settings.ITEM_TYPE_MISC)
     ElseIf (mode == 8)
@@ -629,11 +640,17 @@ Function RangeCase(int mode)
     LTMN2:Config.SetFloat("LootingRange", 1.0)
     output = LTMN2:SmokeData.Item("pencil")
     firstBefore = player.GetItemCount(output)
-    float distance = 256.0
+    float distance = 200.0
     If (mode == 1)
         distance = 32.0
     EndIf
-    target = WorldSource("pencil", distance)
+    ; Physics returns a moved item to the place where it was created, so create it at a distant marker.
+    ObjectReference spot = Spawn(Game.GetFormFromFile(0x3B, "Fallout4.esm"), distance)
+    target = spot.PlaceAtMe(output, 1, true, false)
+    spawned[spawnedCount] = target
+    spawnedCount += 1
+    WaitLoaded(target)
+    caseHealthy = (player.GetDistance(target) > 100.0) == (mode == 0) && caseHealthy
     ; The control is inside the same one-metre range.
     SetupControl()
     controlRef.MoveTo(player, 24.0, 0.0, 0.0)
@@ -923,6 +940,8 @@ Function CapacityCase(int mode)
     If (variant == 2)
         settings.LootManRef.AddItem(LTMN2:SmokeData.Item("ingredient"), 1, true)
     EndIf
+    ; Items are looted only once their 3D is loaded.
+    WaitLoaded(target)
     ; Direct collection retains pending weight until after the observed capacity decision.
     systemQuest.Looting(true)
     Utility.Wait(0.8)
@@ -1341,6 +1360,10 @@ EndFunction
 
 Function MoveCase(string specimen, int mode)
     item = LTMN2:SmokeData.Item(specimen)
+    If (mode == 5)
+        ; The game marks only items that an object modification refers to as loose mods.
+        item = Game.GetFormFromFile(0x1A8A44, "Fallout4.esm")
+    EndIf
     Form otherItem = LTMN2:SmokeData.Item("key")
     If (mode == 8)
         otherItem = LTMN2:SmokeData.Item("pencil")
@@ -1497,9 +1520,6 @@ Function TransferCase(int mode)
     Else
         source.RemoveAllItems(quarantine, true)
         item = LTMN2:SmokeData.Item("weapon")
-        If (mode == 6)
-            item = LTMN2:SmokeData.Item("key")
-        EndIf
         If (player.GetItemCount(item) != 0)
             ; Prior fixture outputs are quarantined before testing stack protection.
             player.RemoveItem(item, player.GetItemCount(item), true, quarantine)
@@ -1508,6 +1528,10 @@ Function TransferCase(int mode)
         firstBefore = destination.GetItemCount(item)
         If (mode == 5)
             player.EquipItem(item, false, true)
+            float until = Utility.GetCurrentRealTime() + 3.0
+            While (!player.IsEquipped(item) && Utility.GetCurrentRealTime() < until)
+                Utility.Wait(0.05)
+            EndWhile
             caseHealthy = player.IsEquipped(item) && caseHealthy
         Else
             player.MarkItemAsFavorite(item)
