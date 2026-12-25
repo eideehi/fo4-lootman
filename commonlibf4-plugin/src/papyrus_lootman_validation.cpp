@@ -244,10 +244,7 @@ namespace papyrus_lootman
 		if (!IsFormTypeMatch(formType, ENUM_FORM_ID::kCONT) &&
 		    !IsFormTypeMatch(formType, ENUM_FORM_ID::kNPC_))
 		{
-			// IsDeferredActivationAmmoCandidate walks the extra list; evaluate it lazily (short-circuit)
-			// after IsQuestItem, since it is only consulted for the rare quest-item case.
 			if (IsQuestItem(ref->extraList.get()) &&
-			    !IsDeferredActivationAmmoCandidate(ref, form) &&
 			    !MatchesAnyCached(form, injection_data::include_quest_item, matchCache))
 			{
 				return false;

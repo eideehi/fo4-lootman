@@ -384,7 +384,6 @@ namespace papyrus_lootman
 			return "requires_include_activation_block";
 		}
 		if (ref->extraList && formType != ENUM_FORM_ID::kCONT && formType != ENUM_FORM_ID::kNPC_ &&
-			!IsDeferredActivationAmmoCandidate(ref, baseForm) &&
 			IsQuestItem(ref->extraList.get()) &&
 			!MatchesAnyCached(baseForm, injection_data::include_quest_item, &matchCache))
 		{

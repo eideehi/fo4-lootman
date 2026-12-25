@@ -299,6 +299,26 @@ describe("native transfer safety policy", () => {
 		expect(unlock.match(/TrySetReferenceUnlockedSafe/g)).toHaveLength(1);
 	});
 
+	it("applies the quest-item test to fusion cores and trigger-linked ammo, then still loots eligible ones by activation", () => {
+		const validation = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_validation.cpp"));
+		const validObject = validation.slice(validation.indexOf("bool IsValidObject("), validation.indexOf("bool IsAllowedUniqueItem("));
+		expect(validObject).toContain(
+			"if (IsQuestItem(ref->extraList.get()) && !MatchesAnyCached(form, injection_data::include_quest_item, matchCache)) { return false; }",
+		);
+		const diagnostics = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_diagnostics.cpp"));
+		expect(diagnostics).toContain(
+			"if (ref->extraList && formType != ENUM_FORM_ID::kCONT && formType != ENUM_FORM_ID::kNPC_ && IsQuestItem(ref->extraList.get()) && !MatchesAnyCached(baseForm, injection_data::include_quest_item, &matchCache)) { return \"requires_include_quest_item\"; }",
+		);
+		for (const source of [validObject, diagnostics]) {
+			expect(source).not.toContain("IsDeferredActivationAmmoCandidate(");
+		}
+
+		const looting = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_nearby_looting.cpp"));
+		expect(
+			looting.match(/deferred \? TryLootDeferredActivationAmmoReference\(ref, dest, player, playPickupSound, &capacity\) : TryLootWorldReference\(/g),
+		).toHaveLength(2);
+	});
+
 	it("does not account unverified deferred ammo as delivered to a non-player destination", () => {
 		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_loot_actions.cpp");
 		const start = source.indexOf("bool TryLootDeferredActivationAmmoReference(");
