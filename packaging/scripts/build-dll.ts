@@ -32,7 +32,8 @@ interface DllStageState {
 	text: string;
 }
 
-const DLL_STAGE_STATE_VERSION = "v3";
+const DLL_STAGE_STATE_VERSION = "v4";
+const DLL_MODE_FILE = ".lootman-build-mode";
 const DLL_SUBMODULE_RELATIVE_PATH = "lib/commonlibf4";
 // Track only build inputs. Project metadata and persistent build caches are
 // intentionally excluded from the staged DLL fingerprint.
@@ -175,7 +176,8 @@ function stageDllProject(
 	const sourceSubmoduleDir = path.join(sourceDir, DLL_SUBMODULE_RELATIVE_PATH);
 	const statePath = getDllStageStatePath(stageDir);
 	const nextState = computeDllStageState(config, readSubmoduleCommitFn);
-	const previousState = fs.existsSync(statePath) ? parseDllStageState(fs.readFileSync(statePath, "utf8")) : null;
+	const savedState = fs.existsSync(statePath) ? fs.readFileSync(statePath, "utf8") : "";
+	const previousState = parseDllStageState(savedState);
 	const requiredRootFiles = [path.join(stageDir, "xmake.lua")];
 	const requiredCommonLibFiles = [path.join(stageSubmoduleDir, "xmake.lua")];
 	const hasRequiredRootFiles = requiredRootFiles.every((filePath) => fs.existsSync(filePath));
@@ -199,11 +201,20 @@ function stageDllProject(
 		nextState === null ||
 		previousState.commonlibf4Commit !== nextState.commonlibf4Commit;
 
+	// A v3 stage can already contain the correct bytes with timestamps older
+	// than stale objects in either build mode. Refresh all inputs once.
+	// A version-only record means the last sync finished without a Git ID.
+	const forceCopy = previousState === null && savedState !== DLL_STAGE_STATE_VERSION;
+	// An interrupted sync must not be reusable, even after switching back
+	// to the previous checkout. Publish the new state only after both trees.
+	fs.rmSync(statePath, { force: true });
+	fs.rmSync(path.join(stageDir, DLL_MODE_FILE), { force: true });
 	if (shouldSyncRoot) {
 		accumulateSyncStats(
 			stats,
 			syncTree(sourceDir, stageDir, {
 				preserveTopLevel: ["build", ".xmake", "lib"],
+				forceCopy,
 				progressLabel: "Staging DLL project",
 			}),
 		);
@@ -212,15 +223,12 @@ function stageDllProject(
 		accumulateSyncStats(
 			stats,
 			syncTree(sourceSubmoduleDir, stageSubmoduleDir, {
+				forceCopy,
 				progressLabel: "Staging DLL commonlibf4",
 			}),
 		);
 	}
-	if (nextState !== null) {
-		fs.outputFileSync(statePath, nextState.text);
-	} else {
-		fs.removeSync(statePath);
-	}
+	fs.outputFileSync(statePath, nextState?.text ?? DLL_STAGE_STATE_VERSION);
 	return { stageDir, reused: false, ...stats };
 }
 
@@ -273,7 +281,7 @@ export async function buildDll(config: Config, opts?: BuildDllOpts): Promise<voi
 	const stageStartedAt = Date.now();
 	const staged = config.isWsl ? stageDllProject(config, readSubmoduleCommitFn) : null;
 	const buildCwd = staged?.stageDir ?? cwd;
-	const configuredModePath = path.join(buildCwd, ".lootman-build-mode");
+	const configuredModePath = path.join(buildCwd, DLL_MODE_FILE);
 	const configuredMode = staged !== null && fs.existsSync(configuredModePath) ? fs.readFileSync(configuredModePath, "utf8").trim() : null;
 	const needsConfigure = !staged || !staged.reused || !fs.existsSync(path.join(buildCwd, ".xmake")) || configuredMode !== mode;
 	const steps = resolveBuildSteps(mode, needsConfigure);
@@ -289,6 +297,10 @@ export async function buildDll(config: Config, opts?: BuildDllOpts): Promise<voi
 		}
 	}
 	console.log(`Building DLL (mode: ${mode})...`);
+	if (staged?.reused && needsConfigure) {
+		// Configuration can switch mode even if the following build fails.
+		fs.rmSync(configuredModePath, { force: true });
+	}
 	for (const step of steps) {
 		const result = await runStep(config, execaImpl, runWindowsExeFn, buildCwd, step);
 		printCommandOutput(result);

@@ -189,6 +189,86 @@ describe("build-dll", () => {
 		expect(fs.readFileSync(path.join(config.projectRoot, "commonlibf4-plugin", "build", "windows", "x64", "debug", "lootman.dll"), "utf8")).toBe("dll");
 	});
 
+	it("invalidates old objects once even if a legacy stage already holds the right source", async () => {
+		const root = createTempDir();
+		dirs.push(root);
+		const config = createTestConfig(root, { isWsl: true });
+		const { projectDir } = seedWslDllProject(config);
+		const opts = { readSubmoduleCommitFn: () => "commit", runWindowsExeFn: createWslBuildRunner(config) };
+		await buildDll(config, opts);
+		const stage = path.join(config.wslStageDir, "build", "dll", "commonlibf4-plugin");
+		const state = path.join(stage, ".lootman-stage-state");
+		fs.writeFileSync(state, fs.readFileSync(state, "utf8").replace(/^v\d+/, "v3"));
+		const staged = path.join(stage, "src", "main.cpp");
+		const old = new Date("2024-01-01T00:00:00Z");
+		fs.utimesSync(staged, old, old);
+		fs.utimesSync(path.join(projectDir, "src", "main.cpp"), old, old);
+		await buildDll(config, opts);
+		const migrated = fs.statSync(staged).mtimeMs;
+		expect(migrated).toBeGreaterThan(old.getTime());
+		await buildDll(config, opts);
+		expect(fs.statSync(staged).mtimeMs).toBe(migrated);
+		expect(opts.runWindowsExeFn).toHaveBeenCalledTimes(5);
+	});
+
+	it("checks bytes without rewriting unchanged inputs when the submodule ID is unavailable", async () => {
+		const root = createTempDir();
+		dirs.push(root);
+		const config = createTestConfig(root, { isWsl: true });
+		const { projectDir } = seedWslDllProject(config);
+		const opts = { readSubmoduleCommitFn: () => null, runWindowsExeFn: createWslBuildRunner(config) };
+		await buildDll(config, opts);
+		const stage = path.join(config.wslStageDir, "build", "dll", "commonlibf4-plugin");
+		const unchanged = path.join(stage, "xmake.lua");
+		const source = path.join(projectDir, "src", "main.cpp");
+		const changed = path.join(stage, "src", "main.cpp");
+		const old = new Date("2024-01-01T00:00:00Z");
+		fs.writeFileSync(source, "int main() { return 1; }\n");
+		for (const file of [source, changed, unchanged]) fs.utimesSync(file, old, old);
+		await buildDll(config, opts);
+		expect(fs.readFileSync(changed, "utf8")).toBe(fs.readFileSync(source, "utf8"));
+		expect(fs.statSync(changed).mtimeMs).toBeGreaterThan(old.getTime());
+		expect(fs.statSync(unchanged).mtimeMs).toBe(old.getTime());
+	});
+
+	it("reconfigures product after a failed debug build with unchanged sources", async () => {
+		const root = createTempDir();
+		dirs.push(root);
+		const config = createTestConfig(root, { isWsl: true });
+		seedWslDllProject(config);
+		const runWindowsExeFn = createWslBuildRunner(config);
+		const opts = { readSubmoduleCommitFn: () => "commit", runWindowsExeFn };
+		await buildDll(config, opts);
+		const run = runWindowsExeFn.getMockImplementation()!;
+		runWindowsExeFn.mockImplementationOnce(run).mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "" });
+		await expect(buildDll(config, { ...opts, mode: "debug" })).rejects.toThrow("DLL build failed");
+		await buildDll(config, opts);
+		expect(runWindowsExeFn).toHaveBeenNthCalledWith(5, "xmake", ["f", "-m", "releasedbg", "-y"], expect.any(Object));
+	});
+
+	it("cannot reuse a partly synchronized tree after returning to the original checkout", async () => {
+		const root = createTempDir();
+		dirs.push(root);
+		const config = createTestConfig(root, { isWsl: true });
+		const { projectDir } = seedWslDllProject(config);
+		const opts = { readSubmoduleCommitFn: () => "commit", runWindowsExeFn: createWslBuildRunner(config) };
+		await buildDll(config, opts);
+		const source = path.join(projectDir, "src", "main.cpp");
+		const original = fs.readFileSync(source, "utf8");
+		fs.writeFileSync(source, "int main() { return 42; }");
+		const copy = fs.copyFileSync;
+		const interrupted = vi.spyOn(fs, "copyFileSync").mockImplementation((from, to, mode) => {
+			copy(from, to, mode);
+			if (from === source) throw new Error("interrupted");
+		});
+		await expect(buildDll(config, opts)).rejects.toThrow("interrupted");
+		interrupted.mockRestore();
+		fs.writeFileSync(source, original);
+		await buildDll(config, opts);
+		const staged = path.join(config.wslStageDir, "build", "dll", "commonlibf4-plugin", "src", "main.cpp");
+		expect(fs.readFileSync(staged, "utf8")).toBe(original);
+	});
+
 	it("restores missing staged root files even when the stage state still matches", async () => {
 		const root = createTempDir();
 		dirs.push(root);

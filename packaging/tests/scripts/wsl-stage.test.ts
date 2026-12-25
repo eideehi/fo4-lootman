@@ -48,6 +48,28 @@ describe("wsl-stage", () => {
 		expect(syncTree(sourceDir, destDir)).toEqual({ copied: 0, skipped: 1, removed: 0 });
 	});
 
+	it("stages changed bytes with a fresh timestamp even after switching to an older checkout", () => {
+		const root = createTempDir();
+		dirs.push(root);
+		const source = path.join(root, "source");
+		const stage = path.join(root, "stage");
+		const staged = path.join(stage, "main.cpp");
+		const old = new Date("2024-01-01T00:00:00Z");
+		const objectTime = new Date("2025-01-01T00:00:00Z");
+		for (const [dir, contents] of [[source, "return 1;"], [stage, "return 2;"]]) {
+			const file = path.join(dir, "main.cpp");
+			fs.outputFileSync(file, contents);
+			fs.utimesSync(file, old, old);
+		}
+
+		expect(syncTree(source, stage)).toEqual({ copied: 1, skipped: 0, removed: 0 });
+		expect(fs.readFileSync(staged, "utf8")).toBe("return 1;");
+		const copiedTime = fs.statSync(staged).mtimeMs;
+		expect(copiedTime).toBeGreaterThan(objectTime.getTime());
+		expect(syncTree(source, stage)).toEqual({ copied: 0, skipped: 1, removed: 0 });
+		expect(fs.statSync(staged).mtimeMs).toBe(copiedTime);
+	});
+
 	it("recopies same-size files changed within the same second", () => {
 		const root = createTempDir();
 		dirs.push(root);

@@ -2,7 +2,6 @@ import fs from "fs-extra";
 import { globSync } from "glob";
 import path from "node:path";
 import type { Config } from "./config.js";
-import { hashFile } from "./content-hash.js";
 import { createFileProgress } from "./progress.js";
 
 export function resolveWslBuildStagePath(config: Config, ...segments: string[]): string {
@@ -12,6 +11,7 @@ export function resolveWslBuildStagePath(config: Config, ...segments: string[]):
 
 export interface SyncTreeOptions {
 	preserveTopLevel?: string[];
+	forceCopy?: boolean;
 	progressLabel?: string;
 }
 
@@ -25,30 +25,12 @@ function isPreserved(relativePath: string, preserveTopLevel: Set<string>): boole
 	return preserveTopLevel.has(topLevel);
 }
 
-function sameFileByStat(sourcePath: string, destPath: string): boolean {
-	if (!fs.existsSync(destPath) || !fs.statSync(destPath).isFile()) {
+function sameContents(sourcePath: string, destPath: string): boolean {
+	const dest = fs.statSync(destPath, { throwIfNoEntry: false });
+	if (!dest?.isFile() || fs.statSync(sourcePath).size !== dest.size) {
 		return false;
 	}
-
-	const sourceStat = fs.statSync(sourcePath);
-	const destStat = fs.statSync(destPath);
-	if (sourceStat.size !== destStat.size) {
-		return false;
-	}
-
-	const sourceMtimeSeconds = Math.trunc(sourceStat.mtimeMs / 1000);
-	const destMtimeSeconds = Math.trunc(destStat.mtimeMs / 1000);
-	if (sourceMtimeSeconds !== destMtimeSeconds) {
-		return false;
-	}
-
-	if (Math.trunc(sourceStat.mtimeMs) === Math.trunc(destStat.mtimeMs)) {
-		return true;
-	}
-
-	// Crossing from WSL ext4 to /mnt/c can drop sub-second precision. Fall back
-	// to content hashes so we still detect same-size edits made within one second.
-	return hashFile(sourcePath) === hashFile(destPath);
+	return fs.readFileSync(sourcePath).equals(fs.readFileSync(destPath));
 }
 
 function removeEmptyDirectories(rootDir: string): void {
@@ -90,16 +72,16 @@ export function syncTree(sourceDir: string, destDir: string, opts?: SyncTreeOpti
 		for (const relativePath of sourceFiles) {
 			const sourcePath = path.join(sourceDir, relativePath);
 			const destPath = path.join(destDir, relativePath);
-			if (sameFileByStat(sourcePath, destPath)) {
+			if (!opts?.forceCopy && sameContents(sourcePath, destPath)) {
 				skipped++;
 				progress.advance();
 				continue;
 			}
 
 			fs.mkdirsSync(path.dirname(destPath));
+			// Keep the stage filesystem's write time. An older checkout can have
+			// newer contents than an object xmake already built in this directory.
 			fs.copyFileSync(sourcePath, destPath);
-			const sourceStat = fs.statSync(sourcePath);
-			fs.utimesSync(destPath, sourceStat.atime, sourceStat.mtime);
 			copied++;
 			progress.advance();
 		}
