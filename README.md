@@ -3,6 +3,11 @@
 LootMan is a Fallout 4 mod that automates item collection with a native F4SE
 plugin, Papyrus scripts, localized assets, and FOMOD packaging.
 
+Watch the [LootMan showcase on YouTube](https://youtu.be/DqQjOk4qz1I) to see how
+LootMan picks up junk while leaving armor behind, collects 1,000 bottles in one
+sweep, and scraps junk for crafting materials. English and Japanese captions
+are available.
+
 ## Start Here
 
 This repository is organized by ownership boundary. Run Node tooling from the
