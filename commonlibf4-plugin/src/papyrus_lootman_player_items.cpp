@@ -106,7 +106,8 @@ namespace papyrus_lootman
 		return std::min(protectedCount, stackInfo.totalCount);
 	}
 
-	bool ShouldProtectFullEquippedTransferStack(const TESForm* form)
+	// Items that are used up need their whole stack; of anything else one copy is enough.
+	bool ShouldProtectFullTransferStack(const TESForm* form)
 	{
 		if (!form)
 		{
@@ -114,7 +115,7 @@ namespace papyrus_lootman
 		}
 
 		const auto formType = form->GetFormType();
-		if (formType == ENUM_FORM_ID::kAMMO)
+		if (formType == ENUM_FORM_ID::kALCH || formType == ENUM_FORM_ID::kAMMO)
 		{
 			return true;
 		}
@@ -127,8 +128,9 @@ namespace papyrus_lootman
 		return weaponType == WEAP::grenade || weaponType == WEAP::mine;
 	}
 
-	// Transfer treats equipped throwables like ammo; scrap keeps the baseline
-	// player protection rules through GetPlayerProtectedStackCount.
+	// Transfer keeps the whole favorite or equipped stack of consumables, throwables and ammo.
+	// Scrap needs only the one-copy rule of GetPlayerProtectedStackCount: it never takes
+	// consumables or ammo, and the game marks its throwables as unscrappable.
 	std::int32_t GetPlayerTransferProtectedStackCount(
 		const TESForm* form,
 		const BGSInventoryItem::Stack& stack,
@@ -149,19 +151,19 @@ namespace papyrus_lootman
 			hasFavoriteStack,
 			retainedFormFavorite);
 
+		// Without a marked stack, the favorite could be any stack of the form.
+		const bool favoriteStackUnknown = formIsFavorite && !hasFavoriteStack;
 		if (ownerIsPlayer &&
-			!ownerIsDead &&
-			stackInfo.equipped &&
-			stackInfo.totalCount > 0 &&
-			ShouldProtectFullEquippedTransferStack(form))
+			(protectedCount > 0 || favoriteStackUnknown) &&
+			ShouldProtectFullTransferStack(form))
 		{
-			protectedCount = std::max(protectedCount, stackInfo.totalCount);
+			protectedCount = stackInfo.totalCount;
 		}
 
 		return std::min(protectedCount, stackInfo.totalCount);
 	}
 
-	// ShouldProtectFullEquippedTransferStack classifies the WEAP subtype, which reaches MatchesAny and can
+	// ShouldProtectFullTransferStack classifies the WEAP subtype, which reaches MatchesAny and can
 	// deliberately re-raise a recoverable match-probe fault. Both transfer callers run this classification
 	// while holding the source inventory's ReadLockGuard, and under /EHsc that re-raise would unwind past the
 	// guard without running its destructor, leaving the read lock permanently held. Keep this __try frame free

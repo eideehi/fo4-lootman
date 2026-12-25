@@ -51,12 +51,27 @@ describe("native inventory stack traversal policy", () => {
 		expect(probe.match(/stack\.extra\.get\(\)/g)).toHaveLength(1);
 		expect(probe).toContain("__except (SehFilterRecoverable(GetExceptionCode())) { return false; }");
 
-		const protect = between(player, "std::int32_t GetPlayerProtectedStackCount(", "bool ShouldProtectFullEquippedTransferStack(");
+		const protect = between(player, "std::int32_t GetPlayerProtectedStackCount(", "bool ShouldProtectFull");
 		expect(protect).toContain("if (!TryIsInventoryStackFavoriteSafe(stack, stackFavorite)) { return stackInfo.totalCount; } if (stackFavorite)");
 		expect(protect.indexOf("TryIsInventoryStackFavoriteSafe(")).toBeLessThan(protect.indexOf("if (formIsFavorite"));
 		for (const source of [transfer, scrap]) {
 			expect(source.match(/const bool hasFavoriteStack = formIsFavorite && HasInventoryFavoriteStack\(/g)).toHaveLength(2);
 		}
+	});
+
+	it("keeps whole favorite or equipped stacks of used-up items, and one copy of anything else", () => {
+		const oneCopy = between(player, "std::int32_t GetPlayerProtectedStackCount(", "bool ShouldProtectFull");
+		expect(oneCopy).toContain("if (stackFavorite) { protectedCount = std::max(protectedCount, 1); }");
+		expect(oneCopy).toContain("protectedCount = form->GetFormType() == ENUM_FORM_ID::kAMMO ? stackInfo.totalCount : 1;");
+
+		const usedUp = between(player, "bool ShouldProtectFull", "std::int32_t GetPlayerTransferProtectedStackCount(");
+		expect(usedUp).toContain("if (formType == ENUM_FORM_ID::kALCH || formType == ENUM_FORM_ID::kAMMO) { return true; }");
+		expect(usedUp).toContain("if (formType != ENUM_FORM_ID::kWEAP) { return false; }");
+		expect(usedUp).toContain("return weaponType == WEAP::grenade || weaponType == WEAP::mine;");
+
+		const wholeStack = between(player, "std::int32_t GetPlayerTransferProtectedStackCount(", "bool TryGetPlayerTransferProtectedStackCountSafe(");
+		expect(wholeStack).toContain("const bool favoriteStackUnknown = formIsFavorite && !hasFavoriteStack;");
+		expect(wholeStack).toContain("if (ownerIsPlayer && (protectedCount > 0 || favoriteStackUnknown) && ShouldProtectFullTransferStack(form)) { protectedCount = stackInfo.totalCount; }");
 	});
 
 	it("requires complete protection flags in both inventory scans", () => {

@@ -128,6 +128,10 @@ LootMan includes MCM utility actions for item movement and scrapping:
 - Scrap Items scraps all items or selected weapon, apparel, or junk categories
   from the selected player, LootMan, or nearby workshop inventory.
 
+Moving or scrapping the player's items keeps one copy of each favorite or
+equipped weapon and apparel item. Favorite or equipped consumables, grenades,
+and mines stay completely.
+
 After starting a utility, close the MCM menu and wait for the completion
 notification. Utilities do not run while LootMan is unavailable, already
 uninstalled, or busy with another utility.
