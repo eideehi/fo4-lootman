@@ -319,6 +319,18 @@ describe("native transfer safety policy", () => {
 		).toHaveLength(2);
 	});
 
+	it("recognizes built containers by the workshop item link, not by the keyword of the workbench itself", () => {
+		const cache = code(readWorkspaceFile("commonlibf4-plugin/src/form_cache.cpp"));
+		expect(cache).toContain('keyword::workshopItem = dh->LookupForm<RE::BGSKeyword>(0x54BA6, "Fallout4.esm"sv);');
+		expect(cache).toContain('keyword::workshop = dh->LookupForm<RE::BGSKeyword>(0x54BA7, "Fallout4.esm"sv);');
+		const validation = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_validation.cpp"));
+		const linked = validation.slice(validation.indexOf("bool IsLinkedToWorkshop("), validation.indexOf("bool IsLootableObject("));
+		expect(linked).toContain("BGSKeyword* workshopKw = keyword::workshopItem;");
+		expect(linked).toContain("ref->GetLinkedRef(workshopKw)");
+		expect(validation).toContain("if (HasKeyword(form, keyword::workshop)) { return false; }");
+		expect(validation).toContain("if (IsLinkedToWorkshop(ref)) { return false; }");
+	});
+
 	it("does not account unverified deferred ammo as delivered to a non-player destination", () => {
 		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_loot_actions.cpp");
 		const start = source.indexOf("bool TryLootDeferredActivationAmmoReference(");

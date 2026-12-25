@@ -9,6 +9,8 @@ namespace form_cache
 		extern RE::BGSKeyword* featuredItem;
 		extern RE::BGSKeyword* unscrappableObject;
 		extern RE::BGSKeyword* workshop;
+		// Links an object built in a settlement to its workbench; `workshop` marks the workbench itself.
+		extern RE::BGSKeyword* workshopItem;
 		extern RE::BGSKeyword* settlement;
 		extern RE::BGSKeyword* workshopSettlement;
 	}

@@ -852,7 +852,7 @@ namespace papyrus_lootman
 
 		// Stay on the cached workshop keyword path here; touching the default
 		// object manager from this scan code is less stable than the keyword link.
-		BGSKeyword* workshopKw = keyword::workshop;
+		BGSKeyword* workshopKw = keyword::workshopItem;
 		if (!workshopKw) return false;
 
 		auto workshopRef = ref->GetLinkedRef(workshopKw);

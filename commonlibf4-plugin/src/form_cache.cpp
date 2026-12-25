@@ -19,6 +19,7 @@ namespace form_cache
 		RE::BGSKeyword* featuredItem = nullptr;
 		RE::BGSKeyword* unscrappableObject = nullptr;
 		RE::BGSKeyword* workshop = nullptr;
+		RE::BGSKeyword* workshopItem = nullptr;
 		RE::BGSKeyword* settlement = nullptr;
 		RE::BGSKeyword* workshopSettlement = nullptr;
 	}
@@ -58,11 +59,13 @@ namespace form_cache
 		keyword::featuredItem = dh->LookupForm<RE::BGSKeyword>(0x1B3FAC, "Fallout4.esm"sv);
 		keyword::unscrappableObject = dh->LookupForm<RE::BGSKeyword>(0x1CC46A, "Fallout4.esm"sv);
 		keyword::workshop = dh->LookupForm<RE::BGSKeyword>(0x54BA7, "Fallout4.esm"sv);
+		keyword::workshopItem = dh->LookupForm<RE::BGSKeyword>(0x54BA6, "Fallout4.esm"sv);
 		keyword::settlement = dh->LookupForm<RE::BGSKeyword>(0x22611, "Fallout4.esm"sv);
 		keyword::workshopSettlement = dh->LookupForm<RE::BGSKeyword>(0x83C9A, "Fallout4.esm"sv);
 		LogMissing("keyword::featuredItem", keyword::featuredItem);
 		LogMissing("keyword::unscrappableObject", keyword::unscrappableObject);
 		LogMissing("keyword::workshop", keyword::workshop);
+		LogMissing("keyword::workshopItem", keyword::workshopItem);
 		LogMissing("keyword::settlement", keyword::settlement);
 		LogMissing("keyword::workshopSettlement", keyword::workshopSettlement);
 
