@@ -437,6 +437,31 @@ describe("native transfer safety policy", () => {
 		expect(code(source).match(/TryActivateRefSafe\([^)]*, true\)/g)).toHaveLength(1);
 	});
 
+	it("moves a container lid only in the player's sight, without making the looting depend on it", () => {
+		const source = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_loot_actions.cpp"));
+		const sight = source.slice(source.indexOf("bool CanPlayerSee("), source.indexOf("void PlayContainerAnimation("));
+		expect(sight).toContain("using HasLOSToTargetFn = bool (*)(PlayerCharacter*, TESObjectREFR*, bool*);");
+		expect(sight).toContain("hasLOSToTarget{ REL::ID(2233004) };");
+		// The engine call holds the physics lock, so a recovered fault would never release it.
+		expect(sight).toContain("return player && hasLOSToTarget(player, ref, &inView);");
+		expect(sight).not.toMatch(/TryReadEngineData|ExecuteSehCallSafe|__try/);
+
+		const body = source.slice(source.indexOf("void PlayContainerAnimation("));
+		const candidate = body.indexOf("!IsContainerAnimationCandidate(ref)");
+		const seen = body.search(/if \(!CanPlayerSee\(ref\)\) \{ (?:(?!return;).)*return; \}/);
+		expect(candidate).toBeGreaterThanOrEqual(0);
+		expect(seen).toBeGreaterThan(candidate);
+		expect(body.indexOf("IsAnOwner(")).toBeGreaterThan(seen);
+		expect(body.indexOf("AddToFaction(")).toBeGreaterThan(seen);
+		expect(source.match(/CanPlayerSee\(/g)).toHaveLength(2);
+
+		const looting = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_nearby_looting.cpp"));
+		expect(looting).not.toContain("CanPlayerSee(");
+		// Both passes have already moved the items when the lid is considered.
+		expect(looting).toContain("if (moved > 0) { ++successfulObjects; movedStacks += moved; if (playContainerAnimation) { PlayContainerAnimation(ref, activator); } }");
+		expect(looting).toContain("successful = movedStacks > 0; if (successful && playContainerAnimation) { PlayContainerAnimation(ref, activator); }");
+	});
+
 	it("gates the flora activation cue on the produce probe and keeps the plain-activator yield assumed", () => {
 		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_loot_actions.cpp");
 		const start = source.indexOf("bool TryLootActivationReference(");

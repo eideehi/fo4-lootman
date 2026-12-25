@@ -598,11 +598,37 @@ namespace papyrus_lootman
 		setFactionRank(actor, faction, 0);
 	}
 
+	// Papyrus Actor.HasDetectionLOS for the player: in view with at least one clear ray.
+	// This takes the physics read lock, so never call it under a cell or inventory lock, nor
+	// through an SEH helper: a recovered fault would leave the physics lock held.
+	bool CanPlayerSee(TESObjectREFR* ref)
+	{
+		// CommonLibF4 declares the target of this function as an Actor.
+		using HasLOSToTargetFn = bool (*)(PlayerCharacter*, TESObjectREFR*, bool*);
+		static REL::Relocation<HasLOSToTargetFn> hasLOSToTarget{ REL::ID(2233004) };
+		auto* player = PlayerCharacter::GetSingleton();
+		bool inView = false;
+		return player && hasLOSToTarget(player, ref, &inView);
+	}
+
 	void PlayContainerAnimation(TESObjectREFR* ref, TESObjectREFR* activator)
 	{
 		auto* activatorActor = activator ? activator->As<Actor>() : nullptr;
 		if (!activatorActor || !IsContainerAnimationCandidate(ref))
 		{
+			return;
+		}
+
+		// The lid moves only as feedback for the player. Out of sight it shows nothing, yet
+		// the activation would still run and could add the helper to the owner's faction.
+		if (!CanPlayerSee(ref))
+		{
+			if (log_settings::ShouldLog(static_cast<std::int32_t>(spdlog::level::debug)))
+			{
+				REX::DEBUG(
+					"source=native component=container_loot event=animation_skipped reason=not_in_sight ref={:08X}",
+					FormIDForLog(ref));
+			}
 			return;
 		}
 

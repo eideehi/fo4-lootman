@@ -192,7 +192,7 @@ the first save load after the plugin loads.
 | `Display System Message` | switch | on / off | Suppresses LootMan's throttled HUD messages and the immediate workshop link/unlink and utility-complete messages. Install and uninstall completion messages bypass this toggle and always display. |
 | `Native Log Level` | dropdown | Trace, Debug, Info, Warn, Error, Critical, Off | Controls the native DLL log level. Changes are saved to `Data/F4SE/Plugins/LootMan/config.json`. |
 | `Play Pickup Sound` | switch | on / off | Plays sound effects when items are looted. |
-| `Play Container Animation` | switch | on / off | Plays the open animation on containers LootMan loots from. |
+| `Play Container Animation` | switch | on / off | Plays the open animation on containers LootMan loots from, if they are in your view. |
 | `Looting Range` | slider | 1.0 – 256, step 0.5 (meters) | Distance from the player searched on each looting pass. The native plugin clamps the effective range at 200 meters, so slider values above 200 do not enlarge the search beyond 200 meters in 3.4.0. |
 | `Carry Weight` | slider | 100 – 10000, step 100 (pounds) | LootMan's maximum carry weight. |
 | `Enable Carry Weight Limit` | switch | on / off | When on, LootMan loots an item stack only if the whole stack still fits under the limit: the `Carry Weight` setting with workshop delivery, or the player's own carry capacity with delivery to player. While that limit is already exceeded, nothing is looted, not even weightless items. With workshop delivery LootMan also stops looting and shows the overweight HUD message while the workshop container is already above `Carry Weight`. Activator objects are not looted while this is on. |
