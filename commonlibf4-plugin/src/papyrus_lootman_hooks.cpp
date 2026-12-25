@@ -3939,7 +3939,7 @@ namespace papyrus_lootman
 			targetForm.formType,
 			includeLinked,
 			result,
-			outValue ? *outValue : 0.0f);
+			result && outValue ? *outValue : 0.0f);
 	}
 
 	bool HookedWorkshopObjectCount(void* scriptContext, TESForm* form, bool includeLinked, float* outValue)

@@ -202,6 +202,9 @@ EndFunction
 
 ; Refresh settlement state and optional workshop links after player travel.
 Event Actor.OnLocationChange(Actor akSender, Location akOldLoc, Location akNewLoc)
+    If (properties.IsUninstalled)
+        Return
+    EndIf
     string prefix = "source=papyrus component=system event=location_change"
 
     WorkshopScript currentWorkshop = LTMN2:Utils.GetCurrentWorkshop(player)
@@ -404,7 +407,7 @@ bool Function LinkWorkshopLocation(Location workshopLocation, string prefix)
     bool linkedToRegisteredLocation = workshopLocation.IsLinkedLocation(lootManWorkshopLocation, properties.WorkshopCaravan)
     bool linkedToConfiguredLocation = properties.LootManLocation != None && workshopLocation.IsLinkedLocation(properties.LootManLocation, properties.WorkshopCaravan)
 
-    If (!linkedToRegisteredLocation)
+    If (!linkedToRegisteredLocation && !properties.IsUninstalled)
         workshopLocation.AddLinkedLocation(lootManWorkshopLocation, properties.WorkshopCaravan)
         If (linkedToConfiguredLocation && properties.LootManLocation != lootManWorkshopLocation)
             workshopLocation.RemoveLinkedLocation(properties.LootManLocation, properties.WorkshopCaravan)
@@ -668,6 +671,7 @@ Function Uninstall()
     UnregisterForRemoteEvent(properties.LootManRef, "OnItemAdded")
 
     StopLegacyWorkerManagers()
+    RemoveLootManSupplyLinks()
 
     ; Same sign-only F4SE check as ProbeNativePlugin, read here rather than from
     ; the saved flag, which this function has just overwritten.
@@ -703,6 +707,40 @@ Function Uninstall()
 
     properties.Stop()
     self.Stop()
+EndFunction
+
+; The native reset clears runtime mappings only. Detach the saved caravan
+; links without calling the DLL or changing WorkshopParent's parallel arrays.
+Function RemoveLootManSupplyLinks()
+    Location endpoint = properties.LootManLocation
+    If (!endpoint || !properties.WorkshopCaravan)
+        Return
+    EndIf
+
+    RemoveLootManSupplyLink(autoLinkedWorkshopLocation, endpoint)
+    autoLinkedWorkshopLocation = none
+
+    ; Include manual links even if workshop registration was incomplete.
+    Location[] neighbors = endpoint.GetAllLinkedLocations(properties.WorkshopCaravan)
+    int i = neighbors.Length
+    While (i > 0)
+        i -= 1
+        RemoveLootManSupplyLink(neighbors[i], endpoint)
+    EndWhile
+
+    ; Check the original direction too, including older saved links.
+    Location[] registered = properties.WorkshopParent.WorkshopLocations
+    i = registered.Length
+    While (i > 0)
+        i -= 1
+        RemoveLootManSupplyLink(registered[i], endpoint)
+    EndWhile
+EndFunction
+
+Function RemoveLootManSupplyLink(Location origin, Location endpoint)
+    If (origin && origin != endpoint && origin.IsLinkedLocation(endpoint, properties.WorkshopCaravan))
+        origin.RemoveLinkedLocation(endpoint, properties.WorkshopCaravan)
+    EndIf
 EndFunction
 
 ; Old saves may still have worker quests running after native looting took over.

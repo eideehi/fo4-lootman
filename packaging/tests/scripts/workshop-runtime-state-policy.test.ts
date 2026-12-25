@@ -186,6 +186,26 @@ describe("workshop runtime state policy", () => {
 		expect(uninstallOrder).toEqual([...uninstallOrder].sort((a, b) => a - b));
 	});
 
+	it("detaches only the dedicated caravan endpoint even when the plugin is absent", () => {
+		const uninstall = extractPapyrusFunction(systemScript, "Uninstall");
+		expectBefore(uninstall, "StopLegacyWorkerManagers()", "RemoveLootManSupplyLinks()");
+		expectBefore(uninstall, "RemoveLootManSupplyLinks()", 'If (F4SE.GetPluginVersion("lootman")');
+		const cleanup = extractPapyrusFunction(systemScript, "RemoveLootManSupplyLinks");
+		const detach = extractPapyrusFunction(systemScript, "RemoveLootManSupplyLink");
+		expect(cleanup).toContain("Location endpoint = properties.LootManLocation");
+		expectBefore(cleanup, "If (!endpoint || !properties.WorkshopCaravan)", "endpoint.GetAllLinkedLocations(properties.WorkshopCaravan)");
+		expect(cleanup).toContain("RemoveLootManSupplyLink(autoLinkedWorkshopLocation, endpoint)");
+		expect(cleanup).toContain("autoLinkedWorkshopLocation = none");
+		expect(cleanup).toContain("properties.WorkshopParent.WorkshopLocations");
+		expect(papyrusStatements(detach)).toEqual([
+			"If (origin && origin != endpoint && origin.IsLinkedLocation(endpoint, properties.WorkshopCaravan))",
+			"origin.RemoveLinkedLocation(endpoint, properties.WorkshopCaravan)",
+			"EndIf",
+		]);
+		expect(cleanup + detach).not.toMatch(/LTMN2:|LogSystemEvent|GetCurrentLocation|\.Add\(|\.Remove\(|\]\s*=/);
+		expect(extractPapyrusFunction(systemScript, "LinkWorkshopLocation")).toContain("properties.IsUninstalled");
+	});
+
 	it("re-tells the native plugin about an already linked workshop after load and on every location change", () => {
 		// The whole body, statement by statement: an unconditional native call, an
 		// inverted guard, a write-back to myLocation, or any added link, message or log
@@ -470,6 +490,8 @@ describe("workshop runtime state policy", () => {
 		expectBefore(startPlacement, "if (!IsWorkshopMaterialProbeActive())", "EvaluateWorkshopResourceStatus(selectedRecipe)");
 		expectBefore(startPlacement, "if (!IsWorkshopMaterialProbeActive())", "CapturePlacementItemProbe()");
 
+		const countProbe = extractCppFunction(hooksSource, "void LogWorkshopObjectCountProbe(");
+		expect(countProbe).toContain("result && outValue ? *outValue : 0.0f");
 		const objectCount = extractCppFunction(hooksSource, "bool HookedWorkshopObjectCount(");
 		expectBefore(objectCount, "if (IsWorkshopMaterialProbeActive())", "LogWorkshopObjectCountProbe");
 
