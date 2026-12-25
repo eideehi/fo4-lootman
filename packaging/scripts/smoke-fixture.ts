@@ -159,6 +159,11 @@ export function buildSmokeFixture(master: Buffer): Buffer {
 			const data = subs.find(s => s.signature === "DATA");
 			if (data) { data.data = Buffer.from(data.data); data.data[0] &= ~1; }
 		}
+		// Base-game rounds have a small weight, but the weightless capacity cases need none.
+		if (name === "ammo") {
+			const data = subs.find(s => s.signature === "DATA");
+			if (data) { data.data = Buffer.from(data.data); data.data.writeFloatLE(0, 4); }
+		}
 		const keywords = subs.find(s => s.signature === "KWDA");
 		const addedKeyword = name === "excluded_keyword" ? form(SMOKE_IDS.excludedKeyword) : name === "featured" ? 0x1b3fac : name === "unscrappable" ? 0x1cc46a : name === "protected_container" ? 0x54ba7 : 0;
 		if (addedKeyword) {
@@ -209,7 +214,9 @@ export function buildSmokeFixture(master: Buffer): Buffer {
 	// xEdit GetCountedRecordCount includes each GRUP and excludes only TES4.
 	const hedr = Buffer.alloc(12); hedr.writeFloatLE(1); hedr.writeUInt32LE(3 + temporary.length + extras.length + 7 + new Set(extras.map(e => e.signature)).size - 1, 4); hedr.writeUInt32LE(SMOKE_IDS.stressPencil + SMOKE_STRESS_ITEM_COUNT, 8);
 	const header = record("TES4", 0, [sub("HEDR", hedr), sub("CNAM", text("LootMan developer smoke fixture")), ...["Fallout4.esm", "LootMan.esp"].flatMap(name => [sub("MAST", text(name)), sub("DATA", Buffer.alloc(8))])]);
-	const output = Buffer.concat([header, group("CONT", 0, [cont, ...extras.filter(e => e.signature === "CONT").map(e => e.bytes)]), ...[...new Set(extras.map(e => e.signature))].filter(sig => sig !== "CONT").map(sig => group(sig, 0, extras.filter(e => e.signature === sig).map(e => e.bytes))), cellGroup]);
+	const extraGroup = (sig: string, first: Buffer[] = []) => group(sig, 0, [...first, ...extras.filter(e => e.signature === sig).map(e => e.bytes)]);
+	// The game resolves an item's keywords while loading the item and drops unknown ones, so keywords come first.
+	const output = Buffer.concat([header, extraGroup("KYWD"), extraGroup("CONT", [cont]), ...[...new Set(extras.map(e => e.signature))].filter(sig => sig !== "CONT" && sig !== "KYWD").map(sig => extraGroup(sig)), cellGroup]);
 	verifySmokeFixture(output);
 	return output;
 }
