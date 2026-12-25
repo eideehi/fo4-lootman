@@ -371,6 +371,35 @@ describe("sync-deploy", () => {
 		expect(fs.existsSync(scriptPath)).toBe(true);
 	});
 
+	it.each([1, 2])("keeps an unreadable out-of-scope script with %i recorded hashes", (count) => {
+		const root = createTempDir();
+		dirs.push(root);
+		const config = createTestConfig(root);
+		seedBaseDeployArtifacts(config, "en");
+		const destRelative = "Scripts/LTMN2/System.pex";
+		const script = path.join(config.fallout4Dir, "Data", destRelative);
+		fs.outputFileSync(script, "untouched");
+		for (const lang of (["en", "ja"] as const).slice(0, count)) {
+			fs.outputJsonSync(resolveDeployManifestPath(config, "debug", lang), {
+				version: 1, mode: "debug", lang, generatedAt: "old", files: [{ destRelative, srcHash: lang }],
+			});
+		}
+		const original = fs.readFileSync;
+		const read = vi.spyOn(fs, "readFileSync").mockImplementation((file, options) => {
+			if (file === script) throw new Error("script locked");
+			return original(file, options);
+		});
+		try {
+			syncDeploy(config, { mode: "product", lang: "en" });
+			expect(read.mock.calls.filter(([file]) => file === script)).toHaveLength(count - 1);
+		} finally {
+			read.mockRestore();
+		}
+		const manifest = fs.readJsonSync(resolveDeployManifestPath(config, "product", "en"));
+		expect(manifest.files).toContainEqual({ destRelative, srcHash: count === 1 ? "en" : "ja" });
+		expect(fs.readFileSync(script, "utf8")).toBe("untouched");
+	});
+
 	it("carries forward the last recorded hash for an out-of-scope script that is a symlink without failing", () => {
 		const root = createTempDir();
 		dirs.push(root);

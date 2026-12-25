@@ -135,21 +135,19 @@ function readPreviousEntries(config: Config): Map<string, Set<string>> {
 // A path carried forward from another manifest keeps one hash: the recorded
 // hash matching the bytes actually deployed, else the last one recorded.
 function selectCarriedHash(dataDir: string, destRelative: string, recordedHashes: Set<string>): string {
-	// Carry-forward only reads and the old behavior carried such paths without
-	// inspection, so an unsafe path falls back to the last hash instead of throwing.
-	let destPath: string | undefined;
+	const fallback = [...recordedHashes].at(-1)!;
+	if (recordedHashes.size === 1) return fallback;
+
 	try {
-		destPath = resolveOwnedPath(dataDir, destRelative);
-	} catch {
-		destPath = undefined;
-	}
-	if (destPath !== undefined && fs.existsSync(destPath) && fs.lstatSync(destPath).isFile() && !fs.lstatSync(destPath).isSymbolicLink()) {
-		const currentHash = computeHash(destPath);
-		if (recordedHashes.has(currentHash)) {
-			return currentHash;
+		const destPath = resolveOwnedPath(dataDir, destRelative);
+		if (fs.lstatSync(destPath).isFile()) {
+			const currentHash = computeHash(destPath);
+			if (recordedHashes.has(currentHash)) return currentHash;
 		}
+	} catch {
+		// A missing, unsafe or locked out-of-scope file must not abort a resource-only deploy.
 	}
-	return [...recordedHashes].at(-1)!;
+	return fallback;
 }
 
 function isInPapyrusDeployScope(relativePath: string): boolean {
