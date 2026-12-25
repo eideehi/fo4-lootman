@@ -583,4 +583,59 @@ namespace papyrus_lootman
 		}
 		return !HasNearbyActivationOrLinkSideEffectRef(ref);
 	}
+
+	// Papyrus Actor.AddToFaction.
+	void AddToFaction(Actor* actor, TESFaction* faction)
+	{
+		if (actor->IsInFaction(faction))
+		{
+			return;
+		}
+
+		// Actor::SetFactionRank, which CommonLibF4 does not declare.
+		using SetFactionRankFn = void (*)(Actor*, TESFaction*, std::int8_t);
+		static REL::Relocation<SetFactionRankFn> setFactionRank{ REL::ID(2230101) };
+		setFactionRank(actor, faction, 0);
+	}
+
+	void PlayContainerAnimation(TESObjectREFR* ref, TESObjectREFR* activator)
+	{
+		auto* activatorActor = activator ? activator->As<Actor>() : nullptr;
+		if (!activatorActor || !IsContainerAnimationCandidate(ref))
+		{
+			return;
+		}
+
+		// ActivateRef raises a theft alarm when the container's owner does not include the
+		// activating actor. There is no stolen item to report here, so the alarm faults while
+		// the game holds its global activation lock. TryActivateRefSafe recovers from the
+		// fault, but the lock is never released and the next activation on another thread
+		// freezes the game. Join the owning faction first, as the Papyrus workers did, and
+		// never activate a container that would still count as stealing.
+		if (!ref->IsAnOwner(activatorActor, true, false))
+		{
+			auto* owner = ref->GetOwner();
+			if (auto* cell = ref->GetParentCell(); !owner && cell)
+			{
+				owner = cell->GetOwner();
+			}
+			if (auto* faction = owner ? owner->As<TESFaction>() : nullptr)
+			{
+				AddToFaction(activatorActor, faction);
+			}
+
+			if (!ref->IsAnOwner(activatorActor, true, false))
+			{
+				if (log_settings::ShouldLog(static_cast<std::int32_t>(spdlog::level::debug)))
+				{
+					REX::DEBUG(
+						"source=native component=container_loot event=animation_skipped reason=activator_not_owner ref={:08X}",
+						FormIDForLog(ref));
+				}
+				return;
+			}
+		}
+
+		(void)TryActivateRefSafe(ref, activator, true);
+	}
 }

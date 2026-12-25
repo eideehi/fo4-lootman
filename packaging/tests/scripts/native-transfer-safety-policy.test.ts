@@ -328,6 +328,27 @@ describe("native transfer safety policy", () => {
 		);
 	});
 
+	it("joins the owning faction and never moves the lid of a container that would still be stealing", () => {
+		// Activating a container its owner does not share with the helper NPC faults inside the
+		// game while it holds its global activation lock, which freezes the game for good.
+		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_loot_actions.cpp");
+		const body = code(source.slice(source.indexOf("void PlayContainerAnimation(")));
+		const ownerCheck = "if (!ref->IsAnOwner(activatorActor, true, false))";
+		const joined = body.indexOf("AddToFaction(activatorActor, faction);");
+		const rechecked = body.lastIndexOf(ownerCheck);
+		const activated = body.indexOf("(void)TryActivateRefSafe(ref, activator, true);");
+		expect(body.split(ownerCheck)).toHaveLength(3);
+		expect(body.indexOf(ownerCheck)).toBeLessThan(joined);
+		expect(joined).toBeLessThan(rechecked);
+		expect(rechecked).toBeLessThan(activated);
+		expect(body.slice(rechecked, activated)).toContain("return;");
+
+		// The lid is the only activation with default processing, so no caller may bypass the check.
+		const looting = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_nearby_looting.cpp"));
+		expect(looting).not.toContain("TryActivateRefSafe(");
+		expect(code(source).match(/TryActivateRefSafe\([^)]*, true\)/g)).toHaveLength(1);
+	});
+
 	it("gates the flora activation cue on the produce probe and keeps the plain-activator yield assumed", () => {
 		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_loot_actions.cpp");
 		const start = source.indexOf("bool TryLootActivationReference(");

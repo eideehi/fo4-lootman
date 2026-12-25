@@ -547,7 +547,7 @@ namespace papyrus_lootman
 		bool playPickupSound,
 		LootCapacityContext* capacity,
 		ActivationOutcome* outOutcome = nullptr);
-	bool IsContainerAnimationCandidate(RE::TESObjectREFR* ref);
+	void PlayContainerAnimation(RE::TESObjectREFR* ref, RE::TESObjectREFR* activator);
 	std::int32_t TransferInventoryItemsImpl(
 		RE::TESObjectREFR* src,
 		RE::TESObjectREFR* dest,

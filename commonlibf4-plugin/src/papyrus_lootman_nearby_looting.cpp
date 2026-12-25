@@ -471,9 +471,9 @@ namespace papyrus_lootman
 				{
 					++successfulObjects;
 					movedStacks += moved;
-					if (playContainerAnimation && activator && IsContainerAnimationCandidate(ref))
+					if (playContainerAnimation)
 					{
-						(void)TryActivateRefSafe(ref, activator, true);
+						PlayContainerAnimation(ref, activator);
 					}
 				}
 				continue;
@@ -889,9 +889,9 @@ namespace papyrus_lootman
 					&budget,
 					&matchCache);
 				successful = movedStacks > 0;
-				if (successful && playContainerAnimation && activator && IsContainerAnimationCandidate(ref))
+				if (successful && playContainerAnimation)
 				{
-					(void)TryActivateRefSafe(ref, activator, true);
+					PlayContainerAnimation(ref, activator);
 				}
 			}
 			else if (actualFormType == ENUM_FORM_ID::kNPC_)
