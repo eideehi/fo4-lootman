@@ -186,7 +186,7 @@ describe("option polarity policy", () => {
 		expect(gateIndex, "pause gate must follow the EnableLootMan gate").toBeGreaterThan(enableIndex);
 		expect(gateIndex, "pause gate must precede the native loot pass").toBeLessThan(nativeIndex);
 		const overweightIndex = looting.indexOf(
-			"If (properties.IsOverweight && properties.EnableCarryWeightLimit && !properties.LootIsDeliverToPlayer)",
+			"If (!force && properties.IsOverweight && properties.EnableCarryWeightLimit && !properties.LootIsDeliverToPlayer)",
 		);
 		expect(overweightIndex, "missing the overweight gate").toBeGreaterThanOrEqual(0);
 		expect(gateIndex, "pause gate must sit directly after the EnableLootMan gate, before the overweight gate").toBeLessThan(overweightIndex);
@@ -200,7 +200,7 @@ describe("option polarity policy", () => {
 	it("reads the positively named options at every Papyrus gate", () => {
 		const looting = extractPapyrusFunction(systemScript, "Looting");
 		expect(looting).toContain(
-			"If (properties.IsOverweight && properties.EnableCarryWeightLimit && !properties.LootIsDeliverToPlayer)",
+			"If (!force && properties.IsOverweight && properties.EnableCarryWeightLimit && !properties.LootIsDeliverToPlayer)",
 		);
 		expect(looting).toContain("If (properties.IsInSettlement && !properties.EnableLootingInSettlement)");
 

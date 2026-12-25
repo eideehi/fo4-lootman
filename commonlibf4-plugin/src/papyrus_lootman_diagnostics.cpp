@@ -389,22 +389,23 @@ namespace papyrus_lootman
 		{
 			return "requires_include_quest_item";
 		}
-		if (form_list::IsUniqueItem(baseForm->formID) &&
-			!MatchesAnyCached(baseForm, injection_data::include_unique_item, &matchCache))
-		{
-			return "requires_include_unique_item";
-		}
-		if (HasKeyword(baseForm, keyword::featuredItem) &&
-			!MatchesAnyCached(baseForm, injection_data::include_featured_item, &matchCache))
-		{
-			return "requires_include_featured_item";
-		}
 		if (!gotValidForm)
 		{
 			return "valid_form_probe_failed";
 		}
 		if (!validForm)
 		{
+			// Enabled magazines and bobbleheads can pass both protection checks.
+			if (form_list::IsUniqueItem(baseForm->formID) &&
+				!MatchesAnyCached(baseForm, injection_data::include_unique_item, &matchCache))
+			{
+				return "requires_include_unique_item";
+			}
+			if (HasKeyword(baseForm, keyword::featuredItem) &&
+				!MatchesAnyCached(baseForm, injection_data::include_featured_item, &matchCache))
+			{
+				return "requires_include_featured_item";
+			}
 			return "invalid_form";
 		}
 		if (!gotLootableForm)

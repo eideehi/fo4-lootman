@@ -22,14 +22,14 @@ function extractPapyrusEvent(source: string, name: string): string {
 	return match![1]!;
 }
 
-function evaluatePapyrusPropertyCondition(source: string, state: Record<string, boolean>): boolean {
+function evaluatePapyrusPropertyCondition(source: string, state: Record<string, boolean>, force = false): boolean {
 	const match = /^\s*If \(([^\n]+)\)/m.exec(source);
 	expect(match, "missing Papyrus If condition").not.toBeNull();
 	const expression = match![1]!.replace(/properties\.(\w+)/g, (_property, name: string) => {
 		expect(Object.hasOwn(state, name), `unexpected property ${name}`).toBe(true);
 		return `state.${name}`;
 	});
-	return Function("state", `return (${expression});`)(state) as boolean;
+	return Function("state", "force", `return (${expression});`)(state, force) as boolean;
 }
 
 function extractCppStruct(source: string, name: string): string {
@@ -82,7 +82,7 @@ describe("looting trigger policy", () => {
 		expect(looting).toContain("If (!force && !properties.EnableLootMan)");
 		expect(looting).not.toContain("If (!properties.EnableLootMan)");
 		expect(looting).toContain(
-			"If (properties.IsOverweight && properties.EnableCarryWeightLimit && !properties.LootIsDeliverToPlayer)",
+			"If (!force && properties.IsOverweight && properties.EnableCarryWeightLimit && !properties.LootIsDeliverToPlayer)",
 		);
 		expect(looting).toContain("If (properties.IsInSettlement && !properties.EnableLootingInSettlement)");
 		expect(looting).toContain("If (!LTMN2:Utils.IsLootingSafe())");
@@ -97,7 +97,7 @@ describe("looting trigger policy", () => {
 		const update = extractPapyrusFunction(systemScript, "Update");
 		const updateGate = update.slice(update.indexOf("If (properties.EnableCarryWeightLimit"));
 		const looting = extractPapyrusFunction(systemScript, "Looting");
-		const lootingGate = looting.slice(looting.indexOf("If (properties.IsOverweight"));
+		const lootingGate = looting.slice(looting.indexOf("If (!force && properties.IsOverweight"));
 
 		for (const { state, tracksWorkshopWeight, blocksLooting } of [
 			{ state: { EnableCarryWeightLimit: false, LootIsDeliverToPlayer: false, IsOverweight: false }, tracksWorkshopWeight: false, blocksLooting: false },
@@ -111,6 +111,7 @@ describe("looting trigger policy", () => {
 		]) {
 			expect(evaluatePapyrusPropertyCondition(updateGate, state)).toBe(tracksWorkshopWeight);
 			expect(evaluatePapyrusPropertyCondition(lootingGate, state)).toBe(blocksLooting);
+			expect(evaluatePapyrusPropertyCondition(lootingGate, state, true)).toBe(false);
 		}
 		expect(update).toContain("ElseIf (properties.IsOverweight)");
 	});
@@ -164,8 +165,9 @@ describe("looting trigger policy", () => {
 		expect(nativeDiagnostics).toContain("requires_include_activator");
 		expect(nativeDiagnostics).toContain("requires_include_activation_block");
 		expect(nativeDiagnostics).toContain("requires_include_quest_item");
-		expect(nativeDiagnostics).toContain("requires_include_unique_item");
-		expect(nativeDiagnostics).toContain("requires_include_featured_item");
+		const invalidForm = nativeDiagnostics.slice(nativeDiagnostics.indexOf("if (!validForm)"), nativeDiagnostics.indexOf('return "invalid_form";'));
+		expect(invalidForm).toContain("requires_include_unique_item");
+		expect(invalidForm).toContain("requires_include_featured_item");
 		expect(nativeDiagnostics).toContain("excluded_by_injection_data");
 		expect(nativeDiagnostics).not.toContain("REX::INFO");
 

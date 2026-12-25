@@ -784,6 +784,7 @@ describe("native transfer safety policy", () => {
 		expect(holdGate).toContain(
 			"if (actualFormType == ENUM_FORM_ID::kACTI || actualFormType == ENUM_FORM_ID::kFLOR)",
 		);
+		expect(code(holdGate)).toContain("if (capacity.enabled && activationPolicy == ActivationPolicy::kPlainActivator) { continue; }");
 		expect(holdGate).toContain("activationPolicy = GetActivationPolicy(baseForm);");
 		expect(holdGate).toContain("IsActivationHeld(ref, activationPolicy)");
 		// The gate has to skip the reference, not merely ask about it. Deleting the

@@ -739,6 +739,12 @@ namespace papyrus_lootman
 				{
 					continue;
 				}
+				// No produce to weigh means activation is forbidden for this entire
+				// pass. Leave the shared activation slots available to flora.
+				if (capacity.enabled && activationPolicy == ActivationPolicy::kPlainActivator)
+				{
+					continue;
+				}
 			}
 			else if (actualFormType == ENUM_FORM_ID::kCONT)
 			{

@@ -980,7 +980,9 @@ Function Looting(bool force = false)
     If (!force && properties.PauseLootingInWorkshopMode && UI.IsMenuOpen("WorkshopMenu"))
         Return
     EndIf
-    If (properties.IsOverweight && properties.EnableCarryWeightLimit && !properties.LootIsDeliverToPlayer)
+    ; Update stops while disabled. A manual pass uses the native live weight
+    ; check even when the last automatic check saw an overloaded workshop.
+    If (!force && properties.IsOverweight && properties.EnableCarryWeightLimit && !properties.LootIsDeliverToPlayer)
         Return
     EndIf
     If (properties.IsInSettlement && !properties.EnableLootingInSettlement)
