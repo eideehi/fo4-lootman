@@ -417,12 +417,9 @@ namespace papyrus_lootman
 			return context;
 		}
 
-		const bool deliverToPlayer = properties::GetBool(properties::loot_is_deliver_to_player, false);
-		if (deliverToPlayer != (dest && dest->IsPlayerRef()))
-		{
-			return context;
-		}
-
+		// Papyrus has already selected the destination. The cached delivery
+		// setting can change before this call, but that must never lift the limit.
+		const bool deliverToPlayer = dest && dest->IsPlayerRef();
 		context.enabled = true;
 		context.limit = deliverToPlayer
 			? GetActorCarryWeight(dest)

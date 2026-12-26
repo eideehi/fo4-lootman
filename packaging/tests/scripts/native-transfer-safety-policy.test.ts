@@ -20,6 +20,16 @@ function code(source: string): string {
 }
 
 describe("native transfer safety policy", () => {
+	it("uses the actual delivery destination for capacity even if the setting has changed", () => {
+		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_inventory_access.cpp");
+		const direct = code(source.slice(source.indexOf("LootCapacityContext BuildDirectTransferCapacityContext(")));
+		expect(direct).not.toContain("properties::loot_is_deliver_to_player");
+		expect(direct).toContain("if (!trackCapacity) { return context; }");
+		expect(direct).toContain("const bool deliverToPlayer = dest && dest->IsPlayerRef(); context.enabled = true;");
+		expect(direct).toContain("deliverToPlayer ? GetActorCarryWeight(dest) : static_cast<float>(properties::GetInt(properties::carry_weight,");
+		expect(direct).toContain("TryGetContainerWeightSafe(dest, targetWeight)");
+	});
+
 	it("bypasses held inventories before gates and records time trips on precheck and transfer", () => {
 		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_nearby_looting.cpp");
 		const body = source.slice(source.indexOf("std::vector<std::int32_t> LootNearbyEnabledReferences("));
