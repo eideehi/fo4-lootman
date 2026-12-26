@@ -44,6 +44,8 @@ describe("system message policy", () => {
 		expect(showMessage).toContain("If (count > 0 && (time - lastMessageDisplayTime[arrayIndex]) < interval)");
 		expect(showMessage).toContain("messageDisplayCount[arrayIndex] = count + 1");
 		expect(showMessage).toContain("lastMessageDisplayTime[arrayIndex] = time");
+		expect(showMessage).toMatch(/ResetMessageThrottleIfExpired\(arrayIndex, time\)\s+int count = messageDisplayCount/);
+		expect(update).not.toContain("ResetMessageThrottleIfExpired");
 
 		expect(systemScript).toContain("ShowMessage(MESSAGE_REMIND_NOT_LOOTING_IN_SETTLEMENT)");
 		expect(systemScript).toContain("ShowMessage(MESSAGE_HAS_OVERWEIGHT)");
@@ -73,7 +75,9 @@ describe("system message policy", () => {
 		expect(toggleWorkshop).toContain("system.ShowMessageImmediate(system.MESSAGE_WORKSHOP_NOT_FOUND)");
 
 		const timer = extractPapyrusEvent(mcmScript, "OnTimer");
-		expect(timer).toContain("system.ShowMessageImmediate(system.MESSAGE_UTILITY_PROCESS_COMPLETE)");
+		expect(timer).toContain("messageId = MoveItemsInternal()");
+		expect(timer).toContain("messageId = ScrapItemsInternal()");
+		expect(timer).toMatch(/SetUtilityBusy\(false\)\s+If \(messageId > 0 && !properties.IsUninstalled\)\s+system.ShowMessageImmediate\(messageId\)/);
 		expect(timer).not.toContain("system.ShowMessage(");
 
 		const settingChange = extractPapyrusFunction(mcmScript, "ApplySettingSideEffects");
@@ -83,6 +87,18 @@ describe("system message policy", () => {
 		expect(systemScript).toContain("ShowWorkshopMessageImmediate(MESSAGE_LINKED_TO_WORKSHOP, currentWorkshop.myLocation)");
 		expect(systemScript).toContain("ShowWorkshopMessageImmediate(MESSAGE_UNLINKED_TO_WORKSHOP, autoLinkedWorkshopLocation)");
 		expect(systemScript).toContain("ShowWorkshopMessageImmediate(MESSAGE_UNLINKED_TO_WORKSHOP, oldWorkshop.myLocation)");
+	});
+
+	it("reports a missing workshop and only announces completion after dispatching the utility", () => {
+		const move = extractPapyrusFunction(mcmScript, "MoveItemsInternal");
+		expect(move).toContain("!fromInventory && MoveItemsFrom == INVENTORY_WORKSHOP");
+		expect(move).toContain("!toInventory && MoveItemsTo == INVENTORY_WORKSHOP");
+		expect(move).toMatch(/fromInventory == toInventory\)\s+Return 0/);
+		const scrap = extractPapyrusFunction(mcmScript, "ScrapItemsInternal");
+		expect(scrap).toContain("!fromInventory && ScrapItemsFrom == INVENTORY_WORKSHOP");
+		for (const body of [move, scrap]) {
+			expect(body).toMatch(/Return system.MESSAGE_WORKSHOP_NOT_FOUND[\s\S]+If \(properties.IsUninstalled\)\s+Return 0\s+EndIf\s+LTMN2:Utils\.\w+InventoryItems\(.*\)\s+Return system.MESSAGE_UTILITY_PROCESS_COMPLETE/);
+		}
 	});
 
 	it("keeps immediate system messages out of duplicate throttle state", () => {

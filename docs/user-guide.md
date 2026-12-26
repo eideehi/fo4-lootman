@@ -134,9 +134,12 @@ equipped weapon and apparel item. Favorite or equipped consumables, grenades,
 and mines stay completely.
 
 After loading a save, give LootMan a few seconds to initialize before
-starting a utility. Close MCM to let it run. The completion notification
-appears if `Display System Message` is on. Utilities cannot start during
-initialization, after uninstall, or while another utility is running.
+starting a utility. Choose different inventories for the source and destination
+of a move. Close MCM to let the utility run. With `Display System Message` on,
+LootMan reports when processing finishes, even if no items matched. If it
+cannot find the selected workshop, it reports that and skips the action.
+Utilities cannot start during initialization, after uninstall, or while
+another utility is running.
 
 ### The LootMan Trunk
 
@@ -623,7 +626,7 @@ likely throttled.
 
 These messages bypass the throttle when `Display System Message` is on.
 
-- Workshop link and unlink messages.
+- Workshop link, unlink, and workshop not found messages.
 - Utility processing complete.
 
 Turning off `Display System Message` suppresses every throttled message and the
@@ -971,7 +974,7 @@ toggle suppresses the row.
 | `[LootMan] LootMan is disabled.` | The `Toggle Enable LootMan` hotkey turned LootMan off. The MCM `Enable LootMan` switcher does not post this message. | No | Suppressed when off |
 | `[LootMan] Maximum carry-weight has been exceeded.` | Workshop container weight is already above `Carry Weight` (for example after you stored items in it or lowered the slider) with workshop delivery while `Enable Carry Weight Limit` is on. | Yes | Suppressed when off |
 | `[LootMan] Looting from settlements has been disabled.` | Player enters a settlement location or comes near a workshop while `Enable Looting In Settlements` is off. | Yes | Suppressed when off |
-| `[LootMan] Could not find the workshop.` | `Toggle Link To Workshop` could not find a workshop nearby. | No | Suppressed when off |
+| `[LootMan] Could not find the workshop.` | `Toggle Link To Workshop`, `Move Items`, or `Scrap Items` could not find a workshop nearby. | No | Suppressed when off |
 | `[LootMan] Linked to the workshop.` | LootMan linked to a workshop whose location has no name. | No | Suppressed when off |
 | `[LootMan] Workshop linked: {workshopName}.` | LootMan linked to a workshop whose location has a name. The name is substituted into `{workshopName}`. | No | Suppressed when off |
 | `[LootMan] Unlinked to the workshop.` | LootMan unlinked from a workshop whose location has no name. | No | Suppressed when off |

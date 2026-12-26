@@ -880,7 +880,7 @@ Function DeliverLootManInventory()
     EndIf
 EndFunction
 
-; Deliver queued loot, refresh carry state, and expire message throttles.
+; Deliver queued loot and refresh carry state.
 Function Update()
     If (properties.IsNotInstalled)
         Return
@@ -918,13 +918,6 @@ Function Update()
         properties.IsOverweight = false
         LogSystemEvent("overweight_changed", "overweight=false reason=ignored")
     EndIf
-
-    float time = Utility.GetCurrentRealTime()
-    int messageId = MESSAGE_COUNT
-    While messageId
-        messageId -= 1
-        ResetMessageThrottleIfExpired(messageId, time)
-    EndWhile
 EndFunction
 
 int Function GetEnabledLootingFormTypeMask()
@@ -1041,6 +1034,7 @@ Function ShowMessage(int messageId, float interval = 30.0, int maxDisplayCount =
 
     int arrayIndex = messageId - 1
     float time = Utility.GetCurrentRealTime()
+    ; Expire only the requested message before inspecting its count.
     ResetMessageThrottleIfExpired(arrayIndex, time)
 
     int count = messageDisplayCount[arrayIndex]

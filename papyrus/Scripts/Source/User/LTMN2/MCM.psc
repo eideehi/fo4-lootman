@@ -101,16 +101,17 @@ Event OnTimer(int aiTimerId)
         SetUtilityBusy(false)
         Return
     EndIf
+    int messageId = 0
     If (aiTimerId == TIMER_MOVE_ITEMS)
-        MoveItemsInternal()
+        messageId = MoveItemsInternal()
     ElseIf (aiTimerId == TIMER_SCRAP_ITEMS)
-        ScrapItemsInternal()
+        messageId = ScrapItemsInternal()
     EndIf
 
     Utility.Wait(0.5)
     SetUtilityBusy(false)
-    If (!properties.IsUninstalled)
-        system.ShowMessageImmediate(system.MESSAGE_UTILITY_PROCESS_COMPLETE)
+    If (messageId > 0 && !properties.IsUninstalled)
+        system.ShowMessageImmediate(messageId)
     EndIf
 EndEvent
 
@@ -256,15 +257,18 @@ Function MoveItems()
     StartTimer(0.5, TIMER_MOVE_ITEMS)
 EndFunction
 
-Function MoveItemsInternal()
+int Function MoveItemsInternal()
     ObjectReference fromInventory = GetTargetInventory(MoveItemsFrom)
     ObjectReference toInventory = GetTargetInventory(MoveItemsTo)
+    If ((!fromInventory && MoveItemsFrom == INVENTORY_WORKSHOP) || (!toInventory && MoveItemsTo == INVENTORY_WORKSHOP))
+        Return system.MESSAGE_WORKSHOP_NOT_FOUND
+    EndIf
     If (!fromInventory || !toInventory || fromInventory == toInventory)
-        Return
+        Return 0
     EndIf
 
     If (MoveItemsType < MOVE_ITEM_ALL || MoveItemsType > MOVE_ITEM_KEY)
-        Return
+        Return 0
     EndIf
 
     int type = 0
@@ -291,9 +295,11 @@ Function MoveItemsInternal()
         type = properties.ITEM_TYPE_KEYM
     EndIf
 
-    If (!properties.IsUninstalled)
-        LTMN2:Utils.MoveInventoryItems(fromInventory, toInventory, type, sub)
+    If (properties.IsUninstalled)
+        Return 0
     EndIf
+    LTMN2:Utils.MoveInventoryItems(fromInventory, toInventory, type, sub)
+    Return system.MESSAGE_UTILITY_PROCESS_COMPLETE
 EndFunction
 
 Function ScrapItems()
@@ -311,14 +317,17 @@ Function ScrapItems()
     StartTimer(0.5, TIMER_SCRAP_ITEMS)
 EndFunction
 
-Function ScrapItemsInternal()
+int Function ScrapItemsInternal()
     ObjectReference fromInventory = GetTargetInventory(ScrapItemsFrom)
+    If (!fromInventory && ScrapItemsFrom == INVENTORY_WORKSHOP)
+        Return system.MESSAGE_WORKSHOP_NOT_FOUND
+    EndIf
     If (!fromInventory)
-        Return
+        Return 0
     EndIf
 
     If (ScrapItemsType < SCRAP_ITEM_ALL || ScrapItemsType > SCRAP_ITEM_JUNK)
-        Return
+        Return 0
     EndIf
 
     int type = 0
@@ -332,9 +341,11 @@ Function ScrapItemsInternal()
         type = properties.ITEM_TYPE_MISC
     EndIf
 
-    If (!properties.IsUninstalled)
-        LTMN2:Utils.ScrapInventoryItems(fromInventory, type)
+    If (properties.IsUninstalled)
+        Return 0
     EndIf
+    LTMN2:Utils.ScrapInventoryItems(fromInventory, type)
+    Return system.MESSAGE_UTILITY_PROCESS_COMPLETE
 EndFunction
 
 Function Install()
