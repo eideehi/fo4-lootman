@@ -27,17 +27,27 @@ export function removeStaleLooseFomodFiles(outDir: string): void {
 }
 
 export async function makeFomod(config: Config, opts?: MakeFomodOpts): Promise<void> {
+	assertNoForbiddenPapyrusDistributionSources(config);
+	const outDir = path.join(config.packagingRoot, "dist");
+	const outFile = path.join(outDir, `${config.archiveName}.7z`);
+	fs.mkdirsSync(outDir);
+	// Give 7-Zip a fresh path so it cannot update the previous archive in place.
+	const stagingDir = fs.mkdtempSync(path.join(outDir, ".fomod-"));
+	try {
+		const staged = path.join(stagingDir, path.basename(outFile));
+		await writeArchive(config, staged, opts);
+		fs.renameSync(staged, outFile);
+	} finally {
+		fs.removeSync(stagingDir);
+	}
+	removeStaleLooseFomodFiles(outDir);
+	console.log(`FOMOD archive created: ${outFile}`);
+}
+
+async function writeArchive(config: Config, outFile: string, opts?: MakeFomodOpts): Promise<void> {
 	const execaImpl = opts?.execaFn ?? execa;
 	const runWindowsExeFn = opts?.runWindowsExeFn ?? runWindowsExe;
 	const toWindowsPathFn = opts?.toWindowsPathFn ?? toWindowsPath;
-
-	const outDir = path.join(config.packagingRoot, "dist");
-	const outFile = path.join(outDir, `${config.archiveName}.7z`);
-
-	fs.mkdirsSync(outDir);
-	removeStaleLooseFomodFiles(outDir);
-	fs.removeSync(outFile);
-	assertNoForbiddenPapyrusDistributionSources(config);
 
 	console.log("Creating FOMOD archive...");
 	const sevenzipPath = config.isWsl ? toWindowsPathFn(config.sevenzipPath, { isWsl: true }) : config.sevenzipPath;
@@ -66,7 +76,6 @@ export async function makeFomod(config: Config, opts?: MakeFomodOpts): Promise<v
 			`Exit code: ${result.exitCode ?? (result.failed ? 1 : 0)}`,
 		].join("\n"));
 	}
-	console.log(`FOMOD archive created: ${outFile}`);
 }
 
 if (isCliEntry("make-fomod")) {

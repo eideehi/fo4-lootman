@@ -1,10 +1,11 @@
 import fs from "fs-extra";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { glob } from "glob";
 import { execa } from "execa";
 import { createHash } from "node:crypto";
 import { DEFAULT_BUILD_MODE, parseBuildModeArg, type BuildMode } from "./build-mode.js";
-import { hashFile } from "./content-hash.js";
+import { hashContent, hashFile } from "./content-hash.js";
 import { type Config, createConfig, isCliEntry } from "./config.js";
 import { createFileProgress, runWhile } from "./progress.js";
 import { replace } from "./replace-text.js";
@@ -23,12 +24,15 @@ export async function deployPex(
 	outDir: string,
 	validScripts: Record<string, string>,
 ): Promise<void> {
+	const pexFiles = await glob("**/*.pex", { cwd: cacheDir, nodir: true });
+	const available = new Set(pexFiles.map(toScriptName));
+	const missing = Object.keys(validScripts).filter(name => !available.has(name));
+	if (missing.length > 0) {
+		throw new Error(`Missing compiled Papyrus scripts: ${missing.join(", ")}`);
+	}
+
 	fs.removeSync(outDir);
 	fs.mkdirsSync(outDir);
-
-	if (!fs.existsSync(cacheDir)) return;
-
-	const pexFiles = await glob("**/*.pex", { cwd: cacheDir });
 	const progress = createFileProgress(pexFiles.length, "Deploying Papyrus binaries");
 	try {
 		for (const file of pexFiles) {
@@ -71,7 +75,18 @@ const PAPYRUS_FINGERPRINT_VERSION = 1;
 async function hashInputTree(root: string): Promise<Array<[string, string]>> {
 	if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) return [];
 	const files = (await glob("**/*", { cwd: root, nodir: true, dot: true })).sort();
-	return files.map((file) => [file.replace(/\\/g, "/"), hashFile(path.join(root, file))]);
+	// Overlap reads across the WSL mount, keeping file handles bounded and
+	// fingerprint order independent of completion order.
+	const entries: Array<[string, string]> = [];
+	const batchSize = 32;
+	for (let start = 0; start < files.length; start += batchSize) {
+		const batch = files.slice(start, start + batchSize);
+		entries.push(...await Promise.all(batch.map(async (file): Promise<[string, string]> => {
+			const bytes = await readFile(path.join(root, file));
+			return [file.replace(/\\/g, "/"), hashContent(bytes)];
+		})));
+	}
+	return entries;
 }
 
 async function computePapyrusFingerprint(config: Config, mode: BuildMode, sourceDir: string): Promise<string> {
@@ -274,7 +289,6 @@ export async function compilePapyrus(config: Config, opts?: CompilePapyrusOpts):
 
 	// PPJ template
 	const papyrusProjectTemplate = path.join(config.templatesRoot, "papyrus.ppj");
-	const modePpj = path.join(sourceDir, `${mode}-papyrus.ppj`);
 
 	const f4seSourceDir = getPapyrusF4SESourceDir(config.papyrusSourceDir);
 	if (!fs.existsSync(f4seSourceDir) || !fs.statSync(f4seSourceDir).isDirectory()) {
@@ -364,6 +378,9 @@ export async function compilePapyrus(config: Config, opts?: CompilePapyrusOpts):
 			{ key: "__SCRIPTS__", value: scripts },
 		], projectFile);
 
+		// A failed or interrupted compiler can already have overwritten some PEX
+		// files. Reverting the sources must not make that mixed cache reusable.
+		fs.rmSync(fingerprintPath, { force: true });
 		console.log(`Compiling ${mode}...`);
 		const result = await runWhile(`Running Papyrus compiler (${mode})`, () => config.isWsl
 			? runWindowsExeFn(compilerPath, [compilerProjectFile], {
@@ -376,7 +393,7 @@ export async function compilePapyrus(config: Config, opts?: CompilePapyrusOpts):
 					cwd: sourceDir,
 					reject: false,
 					stdio: "pipe",
-			  }));
+			  })).finally(() => fs.removeSync(projectFile));
 		if (result.stdout) {
 			console.log(result.stdout);
 		}
@@ -385,7 +402,6 @@ export async function compilePapyrus(config: Config, opts?: CompilePapyrusOpts):
 		}
 		const exitCode = result.exitCode ?? (result.failed ? 1 : 0);
 		const failedMatch = result.stdout.match(/(\d+) failed/);
-		fs.removeSync(projectFile);
 		if (exitCode !== 0 || (failedMatch && parseInt(failedMatch[1], 10) > 0)) {
 			throw new Error([
 				`${mode.charAt(0).toUpperCase() + mode.slice(1)} Papyrus compilation failed. Check compiler output above.`,

@@ -19,7 +19,11 @@ describe("make-fomod", () => {
 		const root = createTempDir();
 		dirs.push(root);
 		const config = createTestConfig(root);
-		const execaFn = vi.fn().mockResolvedValue({ stdout: "done", stderr: "", exitCode: 0 });
+		const execaFn = vi.fn().mockImplementation(async (_exe: string, args: string[]) => {
+			expect(fs.readFileSync(outFile, "utf8")).toBe("old-archive");
+			fs.writeFileSync(args[1], "new-archive");
+			return { stdout: "done", stderr: "", exitCode: 0 };
+		});
 		const outFile = path.join(config.packagingRoot, "dist", `${config.archiveName}.7z`);
 		const staleModuleConfig = path.join(config.packagingRoot, "dist", "ModuleConfig.xml");
 		const staleInfo = path.join(config.packagingRoot, "dist", "info.xml");
@@ -30,12 +34,13 @@ describe("make-fomod", () => {
 		fs.outputFileSync(path.join(config.buildTempDir, "files", "papyrus", "product", "source", "LTMN2", "System.psc"), "ScriptName LTMN2:System");
 		await makeFomod(config, { execaFn });
 
-		expect(fs.existsSync(outFile)).toBe(false);
+		expect(fs.readFileSync(outFile, "utf8")).toBe("new-archive");
+		expect(fs.readdirSync(path.dirname(outFile))).toEqual([path.basename(outFile)]);
 		expect(fs.existsSync(staleModuleConfig)).toBe(false);
 		expect(fs.existsSync(staleInfo)).toBe(false);
 		expect(execaFn).toHaveBeenCalledWith(
 			config.sevenzipPath,
-			["a", outFile, `${config.buildTempDir}/*`],
+			["a", expect.stringContaining(".fomod-"), `${config.buildTempDir}/*`],
 			{ reject: false },
 		);
 	});
@@ -60,11 +65,18 @@ describe("make-fomod", () => {
 		const root = createTempDir();
 		dirs.push(root);
 		const config = createTestConfig(root);
-		const execaFn = vi.fn().mockResolvedValue({ stdout: "x", stderr: "err", exitCode: 2 });
+		const outFile = path.join(config.packagingRoot, "dist", `${config.archiveName}.7z`);
+		fs.outputFileSync(outFile, "previous");
+		const execaFn = vi.fn().mockImplementation(async (_exe: string, args: string[]) => {
+			fs.writeFileSync(args[1], "partial");
+			return { stdout: "x", stderr: "err", exitCode: 2 };
+		});
 
 		await expect(makeFomod(config, { execaFn })).rejects.toThrow(
 			"7-Zip failed to create FOMOD archive. Check output above.",
 		);
+		expect(fs.readFileSync(outFile, "utf8")).toBe("previous");
+		expect(fs.readdirSync(path.dirname(outFile))).toEqual([path.basename(outFile)]);
 	});
 
 	it("fails before 7zip when archived F4SE overlay sources are present", async () => {
@@ -114,16 +126,20 @@ describe("make-fomod", () => {
 		const config = createTestConfig(root, { isWsl: true });
 		const outFile = path.join(config.packagingRoot, "dist", `${config.archiveName}.7z`);
 		fs.outputFileSync(path.join(config.buildTempDir, "files", "demo.txt"), "demo");
-		const runWindowsExeFn = vi.fn().mockResolvedValue({ stdout: "done", stderr: "", exitCode: 0 });
+		const runWindowsExeFn = vi.fn().mockImplementation(async (_exe: string, args: string[]) => {
+			fs.writeFileSync(args[1].slice("WIN:".length), "archive");
+			return { stdout: "done", stderr: "", exitCode: 0 };
+		});
 		const toWindowsPathFn = vi.fn((value: string) => `WIN:${value}`);
 
 		await makeFomod(config, { runWindowsExeFn, toWindowsPathFn });
 
+		expect(fs.readFileSync(outFile, "utf8")).toBe("archive");
 		expect(runWindowsExeFn).toHaveBeenCalledWith(
 			`WIN:${config.sevenzipPath}`,
 			[
 				"a",
-				`WIN:${outFile}`,
+				expect.stringContaining(`WIN:${path.dirname(outFile)}/.fomod-`),
 				`WIN:${config.buildTempDir}\\*`,
 			],
 			expect.objectContaining({

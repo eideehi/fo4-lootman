@@ -1,5 +1,5 @@
 import fs from "fs-extra";
-import { globSync } from "glob";
+import { escape, globSync } from "glob";
 import path from "node:path";
 import type { Config } from "./config.js";
 import { createFileProgress } from "./progress.js";
@@ -52,7 +52,9 @@ function removeEmptyDirectories(rootDir: string): void {
 
 export function syncTree(sourceDir: string, destDir: string, opts?: SyncTreeOptions): { copied: number; skipped: number; removed: number } {
 	const preserveTopLevel = new Set(opts?.preserveTopLevel ?? []);
-	const sourceFiles = globSync("**/*", { cwd: sourceDir, dot: true, nodir: true }).filter(
+	// Prune preserved trees before crossing into the Windows build cache or CommonLib.
+	const ignore = [...preserveTopLevel].map(name => `${escape(name)}/**`);
+	const sourceFiles = globSync("**/*", { cwd: sourceDir, dot: true, nodir: true, ignore }).filter(
 		(relativePath) => !isPreserved(relativePath, preserveTopLevel),
 	);
 	const sourceFileSet = new Set(sourceFiles.map(normalizeRelativePath));
@@ -61,7 +63,7 @@ export function syncTree(sourceDir: string, destDir: string, opts?: SyncTreeOpti
 	let removed = 0;
 
 	fs.mkdirsSync(destDir);
-	const destFiles = globSync("**/*", { cwd: destDir, dot: true, nodir: true });
+	const destFiles = globSync("**/*", { cwd: destDir, dot: true, nodir: true, ignore });
 	const removeCandidates = destFiles.filter((relativePath) => {
 		const normalized = normalizeRelativePath(relativePath);
 		return !isPreserved(normalized, preserveTopLevel) && !sourceFileSet.has(normalized);

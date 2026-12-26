@@ -22,7 +22,6 @@ async function createBa2(
 		papyrusRoot: string;
 		resourcesRoot: string;
 		tmpBa2Dir: string;
-		ba2Dir: string;
 		ba2Path: string;
 		archive2Path: string;
 		execaFn: typeof execa;
@@ -32,13 +31,10 @@ async function createBa2(
 ): Promise<void> {
 	console.log(`Creating ${variant} BA2...`);
 	fs.removeSync(opts.tmpBa2Dir);
-	fs.removeSync(opts.ba2Path);
 	fs.mkdirsSync(opts.tmpBa2Dir);
 	// Keep packaged scripts in the build workspace for deploy and FOMOD flows.
 	fs.copySync(path.join(opts.papyrusRoot, variant, "binary"), path.join(opts.tmpBa2Dir, "Scripts"));
 	fs.copySync(path.join(opts.resourcesRoot, "common", "Meshes"), path.join(opts.tmpBa2Dir, "Meshes"));
-	fs.removeSync(opts.ba2Dir);
-	fs.mkdirsSync(opts.ba2Dir);
 	const archive2Path = opts.config.isWsl ? opts.toWindowsPathFn(opts.archive2Path, { isWsl: true }) : opts.archive2Path;
 	const windowsTmpBa2Dir = opts.config.isWsl ? opts.toWindowsPathFn(opts.tmpBa2Dir, { isWsl: true }) : opts.tmpBa2Dir;
 	const windowsBa2Path = opts.config.isWsl ? opts.toWindowsPathFn(opts.ba2Path, { isWsl: true }) : opts.ba2Path;
@@ -90,14 +86,19 @@ export async function createArchives(config: Config, opts?: CreateArchivesOpts):
 		toWindowsPathFn,
 	};
 
-	await createBa2(mode, {
-		...shared,
-		ba2Dir: path.join(filesRoot, "ba2", mode),
-		ba2Path: path.join(filesRoot, "ba2", mode, "LootMan - Main.ba2"),
-	});
-
-	// Clean tmp
-	fs.removeSync(tmpBa2Dir);
+	const ba2Dir = path.join(filesRoot, "ba2", mode);
+	const name = "LootMan - Main.ba2";
+	fs.mkdirsSync(config.buildDirRoot);
+	const stagingDir = fs.mkdtempSync(path.join(config.buildDirRoot, ".ba2-"));
+	const ba2Path = path.join(stagingDir, name);
+	try {
+		await createBa2(mode, { ...shared, ba2Path });
+		fs.mkdirsSync(ba2Dir);
+		fs.renameSync(ba2Path, path.join(ba2Dir, name));
+	} finally {
+		fs.removeSync(tmpBa2Dir);
+		fs.removeSync(stagingDir);
+	}
 }
 
 export function parseArgs(argv: string[]): { mode: BuildMode } {

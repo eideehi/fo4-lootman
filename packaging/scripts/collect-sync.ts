@@ -66,10 +66,6 @@ function readManifest(filePath: string): CollectManifest | null {
 	}
 }
 
-function isFile(filePath: string): boolean {
-	return fs.existsSync(filePath) && fs.statSync(filePath).isFile();
-}
-
 function removeEmptyDirectories(startDir: string, stopDir: string): void {
 	const root = path.resolve(stopDir);
 	let current = path.resolve(startDir);
@@ -115,14 +111,15 @@ export function syncCollectedFiles(
 		previous.set(item.relativePath, item.contentHash);
 	}
 
-	const currentEntries = new Map<string, { content: Buffer | string; contentHash: string }>();
+	const currentEntries = new Map<string, { content: Buffer; contentHash: string }>();
 	for (const entry of opts.entries) {
 		const relativePath = normalizeRelativePath(entry.relativePath);
 		if (currentEntries.has(relativePath)) {
 			throw new Error(`Duplicate collect output path: ${relativePath}`);
 		}
 
-		const content = entry.readContent();
+		const input = entry.readContent();
+		const content = typeof input === "string" ? Buffer.from(input) : input;
 		currentEntries.set(relativePath, {
 			content,
 			contentHash: computeContentHash(content),
@@ -142,7 +139,14 @@ export function syncCollectedFiles(
 	}
 
 	const staleCandidates = [...stalePaths].filter((relativePath) => !currentEntries.has(relativePath)).sort();
-	const destinationPaths = new Map(sortedEntries.map(([relativePath]) => [relativePath, resolveOwnedPath(opts.destRoot, relativePath)]));
+	const destinationPaths = new Map<string, string>();
+	for (const [relativePath] of sortedEntries) {
+		const destPath = resolveOwnedPath(opts.destRoot, relativePath);
+		if (fs.existsSync(destPath) && !fs.lstatSync(destPath).isFile()) {
+			throw new Error(`Collect destination is not a file: ${relativePath}`);
+		}
+		destinationPaths.set(relativePath, destPath);
+	}
 	const staleDestinationPaths = new Map(staleCandidates.map((relativePath) => [relativePath, resolveOwnedPath(opts.destRoot, relativePath)]));
 	const progress = createFileProgress(sortedEntries.length + staleCandidates.length, opts.progressLabel ?? "Syncing files");
 
@@ -150,14 +154,10 @@ export function syncCollectedFiles(
 		for (const [relativePath, entry] of sortedEntries) {
 			const destPath = destinationPaths.get(relativePath)!;
 			const previousHash = previous.get(relativePath);
-			if (previousHash === entry.contentHash && isFile(destPath)) {
+			if (previousHash === entry.contentHash && fs.existsSync(destPath) && fs.readFileSync(destPath).equals(entry.content)) {
 				skipped++;
 				progress.advance();
 				continue;
-			}
-
-			if (fs.existsSync(destPath) && !fs.statSync(destPath).isFile()) {
-				fs.removeSync(destPath);
 			}
 
 			fs.outputFileSync(destPath, entry.content);

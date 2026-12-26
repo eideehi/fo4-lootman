@@ -32,6 +32,24 @@ describe("wsl-stage", () => {
 		);
 	});
 
+	it("preserves top-level stage trees while syncing nested namesakes", () => {
+		const root = createTempDir();
+		dirs.push(root);
+		const source = path.join(root, "source");
+		const stage = path.join(root, "stage");
+		const preserveTopLevel = ["build", ".xmake", "lib"];
+		for (const name of preserveTopLevel) {
+			fs.outputFileSync(path.join(source, name, "incoming"), "ignore");
+			fs.outputFileSync(path.join(stage, name, "cached"), "keep");
+			fs.outputFileSync(path.join(source, "src", name, "nested"), "copy");
+		}
+		expect(syncTree(source, stage, { preserveTopLevel })).toEqual({ copied: 3, skipped: 0, removed: 0 });
+		for (const name of preserveTopLevel) {
+			expect(fs.readdirSync(path.join(stage, name))).toEqual(["cached"]);
+			expect(fs.readFileSync(path.join(stage, "src", name, "nested"), "utf8")).toBe("copy");
+		}
+	});
+
 	it("skips unchanged files when only sub-second mtime precision differs", () => {
 		const root = createTempDir();
 		dirs.push(root);

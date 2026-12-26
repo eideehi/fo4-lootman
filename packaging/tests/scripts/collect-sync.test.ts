@@ -43,6 +43,40 @@ describe("collect-sync", () => {
 		});
 	});
 
+	it("repairs same-size output drift and skips intact files with a matching manifest", () => {
+		const root = createTempDir();
+		dirs.push(root);
+		const config = createTestConfig(root);
+		const destRoot = path.join(config.buildTempDir, "files", "custom");
+		const options = {
+			manifestName: "collect-sync-test",
+			destRoot,
+			entries: [
+				{ relativePath: "a.txt", readContent: () => "日本語" },
+				{ relativePath: "b.bin", readContent: () => Buffer.from([0, 255]) },
+			],
+		};
+		syncCollectedFiles(config, options);
+		fs.writeFileSync(path.join(destRoot, "b.bin"), Buffer.from([255, 0]));
+		expect(syncCollectedFiles(config, options)).toEqual({ copied: 1, removed: 0, skipped: 1, total: 2 });
+		expect(fs.readFileSync(path.join(destRoot, "b.bin"))).toEqual(Buffer.from([0, 255]));
+	});
+
+	it("preserves a directory blocking a collected file before writing other outputs", () => {
+		const root = createTempDir();
+		dirs.push(root);
+		const config = createTestConfig(root);
+		const destRoot = path.join(config.buildTempDir, "files", "custom");
+		const nested = path.join(destRoot, "b", "notes.txt");
+		fs.outputFileSync(nested, "keep");
+		expect(() => syncCollectedFiles(config, {
+			manifestName: "collect-sync-test", destRoot,
+			entries: ["a", "b"].map(relativePath => ({ relativePath, readContent: () => "data" })),
+		})).toThrow(/not a file/);
+		expect(fs.readFileSync(nested, "utf8")).toBe("keep");
+		expect(fs.existsSync(path.join(destRoot, "a"))).toBe(false);
+	});
+
 	it("ignores an invalid manifest and recopies files", () => {
 		const root = createTempDir();
 		dirs.push(root);

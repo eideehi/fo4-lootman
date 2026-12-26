@@ -343,6 +343,51 @@ describe("compilePapyrus", () => {
 		expect(fs.existsSync(fingerprintPath)).toBe(false);
 	});
 
+	it("rebuilds after a partial compiler failure even when the source is reverted", async () => {
+		const root = createTempDir();
+		dirs.push(root);
+		const { config, sourceDir, modeCacheDir } = seedCompileLayout(root);
+		const source = path.join(sourceDir, "LTMN", "Test.psc");
+		const cached = path.join(modeCacheDir, "LTMN", "Test.pex");
+		const original = fs.readFileSync(source);
+		const execaFn = vi.fn().mockImplementation(async () => {
+			fs.outputFileSync(cached, "good");
+			return { exitCode: 0, stdout: "compiled", stderr: "" };
+		});
+		await compilePapyrus(config, { execaFn });
+		fs.appendFileSync(source, "\n; changed");
+		execaFn.mockImplementationOnce(async () => {
+			fs.writeFileSync(cached, "partial");
+			return { exitCode: 1, stdout: "1 failed", stderr: "" };
+		});
+		await expect(compilePapyrus(config, { execaFn })).rejects.toThrow(/compilation failed/);
+		fs.writeFileSync(source, original);
+		await compilePapyrus(config, { execaFn });
+		expect(execaFn).toHaveBeenCalledTimes(3);
+		expect(fs.readFileSync(cached, "utf8")).toBe("good");
+	});
+
+	it("preserves deployed binaries if a successful compiler omits a required output", async () => {
+		const root = createTempDir();
+		dirs.push(root);
+		const { config, hashesPath } = seedCompileLayout(root);
+		const deployed = path.join(config.buildTempDir, "files/papyrus/product/binary/LTMN/Test.pex");
+		fs.outputFileSync(deployed, "previous");
+		const execaFn = vi.fn().mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
+		await expect(compilePapyrus(config, { execaFn })).rejects.toThrow(/Missing compiled Papyrus scripts: ltmn:test/);
+		expect(fs.readFileSync(deployed, "utf8")).toBe("previous");
+		expect(fs.existsSync(hashesPath)).toBe(false);
+	});
+
+	it("cleans the compiler project if launching the compiler throws", async () => {
+		const root = createTempDir();
+		dirs.push(root);
+		const { config, sourceDir } = seedCompileLayout(root);
+		const execaFn = vi.fn().mockRejectedValue(new Error("launch failed"));
+		await expect(compilePapyrus(config, { execaFn })).rejects.toThrow("launch failed");
+		expect(fs.existsSync(path.join(sourceDir, "product-papyrus.ppj"))).toBe(false);
+	});
+
 	it("throws when compiler output reports failed scripts", async () => {
 		const root = createTempDir();
 		dirs.push(root);
