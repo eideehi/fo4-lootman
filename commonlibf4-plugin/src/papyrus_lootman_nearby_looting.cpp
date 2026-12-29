@@ -9,6 +9,7 @@
 
 #include "log_settings.h"
 #include "properties.h"
+#include "recent_loot.h"
 
 namespace papyrus_lootman
 {
@@ -382,6 +383,7 @@ namespace papyrus_lootman
 			return 0;
 		}
 
+		const auto historyEpoch = recent_loot::CurrentEpoch();
 		auto refs = FindNearbyReferencesWithFormTypeImpl(player, formType, false);
 		if (refs.empty())
 		{
@@ -465,6 +467,7 @@ namespace papyrus_lootman
 					ref,
 					dest,
 					itemType,
+					historyEpoch,
 					&propsSnapshot,
 					&capacity);
 				if (moved > 0)
@@ -485,6 +488,7 @@ namespace papyrus_lootman
 					ref,
 					dest,
 					itemType,
+					historyEpoch,
 					&propsSnapshot,
 					&capacity);
 				if (moved > 0)
@@ -501,7 +505,7 @@ namespace papyrus_lootman
 
 			if (actualFormType == ENUM_FORM_ID::kACTI || actualFormType == ENUM_FORM_ID::kFLOR)
 			{
-				if (TryLootActivationReference(ref, dest, player, playPickupSound, &capacity))
+				if (TryLootActivationReference(ref, dest, player, playPickupSound, &capacity, historyEpoch))
 				{
 					++successfulObjects;
 				}
@@ -524,8 +528,8 @@ namespace papyrus_lootman
 					continue;
 				}
 				const bool looted = deferred
-					? TryLootDeferredActivationAmmoReference(ref, dest, player, playPickupSound, &capacity)
-					: TryLootWorldReference(ref, dest, player, playPickupSound, &capacity);
+					? TryLootDeferredActivationAmmoReference(ref, dest, player, playPickupSound, &capacity, historyEpoch)
+					: TryLootWorldReference(ref, dest, player, playPickupSound, &capacity, historyEpoch);
 				if (looted)
 				{
 					++successfulObjects;
@@ -591,6 +595,7 @@ namespace papyrus_lootman
 			return result;
 		}
 
+		const auto historyEpoch = recent_loot::CurrentEpoch();
 		auto ui = UI::GetSingleton();
 		if (ui && ui->pauseMenuDisableCt.load_unchecked() > 0)
 		{
@@ -890,6 +895,7 @@ namespace papyrus_lootman
 					ref,
 					dest,
 					itemType,
+					historyEpoch,
 					&propsSnapshot,
 					&capacity,
 					&budget,
@@ -906,6 +912,7 @@ namespace papyrus_lootman
 					ref,
 					dest,
 					itemType,
+					historyEpoch,
 					&propsSnapshot,
 					&capacity,
 					&budget,
@@ -938,6 +945,7 @@ namespace papyrus_lootman
 					player,
 					playPickupSound,
 					&capacity,
+					historyEpoch,
 					&activationOutcome);
 				if (activationOutcome == ActivationOutcome::kYielded)
 				{
@@ -983,8 +991,8 @@ namespace papyrus_lootman
 					continue;
 				}
 				successful = deferred
-					? TryLootDeferredActivationAmmoReference(ref, dest, player, playPickupSound, &capacity)
-					: TryLootWorldReference(ref, dest, player, playPickupSound, &capacity);
+					? TryLootDeferredActivationAmmoReference(ref, dest, player, playPickupSound, &capacity, historyEpoch)
+					: TryLootWorldReference(ref, dest, player, playPickupSound, &capacity, historyEpoch);
 			}
 
 			// The transfer still applies its collected requests after a scan trip.

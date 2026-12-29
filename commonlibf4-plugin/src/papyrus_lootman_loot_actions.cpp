@@ -2,6 +2,7 @@
 #include "papyrus_lootman_extra_data.h"
 
 #include "log_settings.h"
+#include "recent_loot.h"
 #include <algorithm>
 #include <cstdint>
 #include <string>
@@ -15,7 +16,8 @@ namespace papyrus_lootman
 		TESObjectREFR* dest,
 		TESObjectREFR* player,
 		bool playPickupSound,
-		LootCapacityContext* capacity)
+		LootCapacityContext* capacity,
+		std::uint64_t historyEpoch)
 	{
 		auto* object = ref ? ref->GetObjectReference() : nullptr;
 		if (!ref || !dest || !object)
@@ -98,6 +100,12 @@ namespace papyrus_lootman
 		}
 		if (observedDestIncrease || verificationInconclusive)
 		{
+			if (observedDestIncrease)
+			{
+				// Resolve the reference's display name while it is still live.
+				recent_loot::Record(historyEpoch, object, itemName,
+					std::min(afterCount - beforeCount, worldCount), ref);
+			}
 			// Play the pickup cue only now that the transfer is confirmed, so the
 			// player never hears a pickup sound for an item that failed to move.
 			if (playPickupSound)
@@ -140,7 +148,8 @@ namespace papyrus_lootman
 		TESObjectREFR* dest,
 		TESObjectREFR* player,
 		bool playPickupSound,
-		LootCapacityContext* capacity)
+		LootCapacityContext* capacity,
+		std::uint64_t historyEpoch)
 	{
 		auto* form = ref ? ref->GetObjectReference() : nullptr;
 		auto* object = form ? form->As<TESBoundObject>() : nullptr;
@@ -192,6 +201,8 @@ namespace papyrus_lootman
 		{
 			movedCount = playerAfter - playerBefore;
 			observedPlayerDelta = true;
+			// This is the pickup. A later relay to the destination may leave some or all of it with the player.
+			recent_loot::Record(historyEpoch, object, {}, movedCount, ref);
 		}
 		else if (!gotPlayerBefore || !gotPlayerAfter)
 		{
@@ -303,6 +314,7 @@ namespace papyrus_lootman
 		TESObjectREFR* player,
 		bool playPickupSound,
 		LootCapacityContext* capacity,
+		std::uint64_t historyEpoch,
 		ActivationOutcome* outOutcome)
 	{
 		// Default to kNotAttempted so every gate ahead of the activation reports the
@@ -417,10 +429,10 @@ namespace papyrus_lootman
 		// the same reason TryLootWorldReference treats inconclusive verification as
 		// success: uncertainty must never be turned into a suppression of a reference
 		// that really did hand something over.
+		const bool observedProduceIncrease = gotBefore && gotAfter && afterCount > beforeCount;
 		bool activationYielded = true;
 		if (expectedItem)
 		{
-			const bool observedProduceIncrease = gotBefore && gotAfter && afterCount > beforeCount;
 			const bool produceProbeInconclusive = !gotAfter || (!gotBefore && afterCount > 0);
 			activationYielded = observedProduceIncrease || produceProbeInconclusive;
 			reportOutcome(
@@ -454,6 +466,10 @@ namespace papyrus_lootman
 				itemName,
 				movedCount,
 				notificationInfo);
+		}
+		if (observedProduceIncrease)
+		{
+			recent_loot::Record(historyEpoch, expectedItem, itemName, movedCount);
 		}
 		if (!activationYielded)
 		{

@@ -378,7 +378,8 @@ namespace papyrus_lootman
 		RE::BGSInventoryList* inventoryList,
 		std::uint32_t index,
 		RE::TESForm*& outForm,
-		RE::BGSInventoryItem::Stack*& outFirstStack);
+		RE::BGSInventoryItem::Stack*& outFirstStack,
+		const RE::BGSInventoryItem** outItem = nullptr);
 	bool TryGetFormTypeSafe(const RE::TESForm* form, RE::ENUM_FORM_ID& outFormType);
 	bool TryGetNextStackSafe(RE::BGSInventoryItem::Stack* stack, RE::BGSInventoryItem::Stack*& outNext);
 	bool TryIsLootableInventoryItemSafe(
@@ -493,13 +494,15 @@ namespace papyrus_lootman
 		RE::TESObjectREFR* dest,
 		RE::TESObjectREFR* player,
 		bool playPickupSound,
-		LootCapacityContext* capacity);
+		LootCapacityContext* capacity,
+		std::uint64_t historyEpoch);
 	bool TryLootDeferredActivationAmmoReference(
 		RE::TESObjectREFR* ref,
 		RE::TESObjectREFR* dest,
 		RE::TESObjectREFR* player,
 		bool playPickupSound,
-		LootCapacityContext* capacity);
+		LootCapacityContext* capacity,
+		std::uint64_t historyEpoch);
 	// Which evidence an activation of a reference can leave behind, which is what
 	// decides how many attempts it gets before its hold arms. The discriminator is the
 	// produce item rather than the form type, because the produce probe is the only
@@ -546,6 +549,7 @@ namespace papyrus_lootman
 		RE::TESObjectREFR* player,
 		bool playPickupSound,
 		LootCapacityContext* capacity,
+		std::uint64_t historyEpoch,
 		ActivationOutcome* outOutcome = nullptr);
 	void PlayContainerAnimation(RE::TESObjectREFR* ref, RE::TESObjectREFR* activator);
 	std::int32_t TransferInventoryItemsImpl(
@@ -561,6 +565,7 @@ namespace papyrus_lootman
 		RE::TESObjectREFR* src,
 		RE::TESObjectREFR* dest,
 		std::uint32_t itemType,
+		std::uint64_t historyEpoch,
 		const PropertiesSnapshot* props = nullptr,
 		LootCapacityContext* capacity = nullptr,
 		LootPassBudget* passBudget = nullptr,

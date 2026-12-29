@@ -19,6 +19,14 @@ int TIMER_INITIALIZE = 2 const
 int TIMER_UPDATE = 3 const
 int TIMER_LOOTING = 4 const
 int TIMER_NATIVE_PROBE = 5 const
+int TIMER_HOLOTAPE_ACTION = 6 const
+
+string PIPBOY_HOLOTAPE_MENU = "PipboyHolotapeMenu" const
+string TERMINAL_HOLOTAPE_MENU = "TerminalHolotapeMenu" const
+
+; Result codes sent to the holotape movie. Zero indicates an unavailable action.
+int HOLOTAPE_UTILITY_COMPLETE = 1 const
+int HOLOTAPE_UTILITY_NO_WORKSHOP = 2 const
 
 ; Number of registered system messages.
 int MESSAGE_COUNT = 11 const
@@ -82,6 +90,20 @@ int[] messageDisplayCount
 float[] lastMessageDisplayTime
 Location autoLinkedWorkshopLocation
 
+string[] holotapeSettingNames
+int[] holotapeBindings
+bool holotapeHasBindings
+bool[] holotapeModifierHeld
+int holotapeSoloKey
+int holotapeInputGeneration
+string holotapeMenu
+int holotapeSession
+bool holotapeBusy
+int holotapeLastRequest
+Var holotapeLastActual
+bool holotapeLastAccepted
+string holotapeActionPending
+
 Function LogSystemEvent(string eventName, string fields = "", int logLevel = 2)
     LTMN2:LootMan.LogEvent("system", eventName, fields, logLevel)
 EndFunction
@@ -128,6 +150,7 @@ Event OnInit()
     ; compile-time default, and Patch never runs from here - so no migration can be
     ; pending and the reconcile has nothing of the player's to overwrite.
     properties.RecomputePackedMasks()
+    SetupHolotape()
 
     LogSystemEvent("first_run", "version=" + GetVersionString(MOD_VERSION))
 
@@ -163,11 +186,12 @@ Event Actor.OnPlayerLoadGame(Actor akSender)
         properties.RecomputePackedMasks()
     EndIf
 
-    LogSystemEvent("load", "version=" + GetVersionString(MOD_VERSION) + " current_version=" + GetVersionString(CurrentModVersion))
-
     ; Force runtime setup to run again after load.
     properties.IsInitialized = false
     properties.IsNotInitialized = true
+    SetupHolotape()
+
+    LogSystemEvent("load", "version=" + GetVersionString(MOD_VERSION) + " current_version=" + GetVersionString(CurrentModVersion))
 
     CancelTimer(TIMER_INSTALL)
     CancelTimer(TIMER_INITIALIZE)
@@ -545,6 +569,8 @@ Event OnTimer(int aiTimerId)
     ElseIf (aiTimerId == TIMER_LOOTING)
         Looting()
         ResetLootingTimer()
+    ElseIf (aiTimerId == TIMER_HOLOTAPE_ACTION)
+        RunHolotapeAction()
     ElseIf (aiTimerId == TIMER_UPDATE)
         Update()
         If (!properties.IsUninstalled)
@@ -585,6 +611,626 @@ bool Function GrantConfigHolotape(Actor target) global
         Return true
     EndIf
     Return false
+EndFunction
+
+; The movie runs in either of the game's two holotape menus. The root session
+; token ensures that late F4SE callbacks from a closed movie cannot change settings.
+Function SetupHolotape()
+    holotapeSession += 1
+    holotapeMenu = ""
+    holotapeBusy = false
+    holotapeActionPending = ""
+    CancelTimer(TIMER_HOLOTAPE_ACTION)
+    ResetHolotapeKeys()
+    If (!holotapeBindings)
+        holotapeBindings = new int[5]
+    EndIf
+    UpdateHolotapeHasBindings()
+    holotapeSettingNames = LTMN2:Config.HolotapeSettingNames()
+    If (properties.IsUninstalled)
+        Return
+    EndIf
+
+    ; Repeating F4SE registrations is idempotent and repairs a missing co-save.
+    ; The key registration lanes run in the background, outside the open/close path.
+    RegisterForExternalEvent("LTMN_ConfigReady", "HolotapeReady")
+    RegisterForExternalEvent("LTMN_ConfigChange", "HolotapeChange")
+    RegisterForExternalEvent("LTMN_ConfigAction", "HolotapeAction")
+    RegisterForExternalEvent("LTMN_ConfigHistory", "HolotapeHistory")
+    RegisterForExternalEvent("LTMN_ConfigJapanese", "HolotapeJapanese")
+    RegisterForMenuOpenCloseEvent(PIPBOY_HOLOTAPE_MENU)
+    RegisterForMenuOpenCloseEvent(TERMINAL_HOLOTAPE_MENU)
+    StartHolotapeKeyRegistration(true)
+EndFunction
+
+Function RetireHolotape()
+    holotapeMenu = ""
+    holotapeActionPending = ""
+    CancelTimer(TIMER_HOLOTAPE_ACTION)
+    ResetHolotapeKeys()
+    UnregisterForExternalEvent("LTMN_ConfigReady")
+    UnregisterForExternalEvent("LTMN_ConfigChange")
+    UnregisterForExternalEvent("LTMN_ConfigAction")
+    UnregisterForExternalEvent("LTMN_ConfigHistory")
+    UnregisterForExternalEvent("LTMN_ConfigJapanese")
+    UnregisterForMenuOpenCloseEvent(PIPBOY_HOLOTAPE_MENU)
+    UnregisterForMenuOpenCloseEvent(TERMINAL_HOLOTAPE_MENU)
+    StartHolotapeKeyRegistration(false)
+EndFunction
+
+; Read-only and on demand. Do not advance the settings write sequence.
+Function HolotapeHistory(int token, int view)
+    string menuName = holotapeMenu
+    If (menuName == "" || token != holotapeSession || !UI.IsMenuOpen(menuName) || HolotapeStatus() != 0)
+        Return
+    EndIf
+    string[] items = LTMN2:LootMan.GetRecentLootItems()
+    int count = items.Length
+    If (count > 100)
+        count = 100
+    EndIf
+    Var[] args = new Var[2]
+    args[0] = token
+    args[1] = view
+    int i = 0
+    While (i < count)
+        args.Add(items[i])
+        i += 1
+    EndWhile
+    If (token == holotapeSession && holotapeMenu == menuName && UI.IsMenuOpen(menuName))
+        UI.Invoke(menuName, "root1.ltHistory", args)
+    EndIf
+EndFunction
+
+; Request zero belongs to the history view. A conversion also belongs to a
+; particular edit, which may be cancelled while the native job is running.
+bool Function JapaneseSearchCurrent(string menuName, int token, int view, int request)
+    If (token != holotapeSession || menuName != holotapeMenu || !UI.IsMenuOpen(menuName))
+        Return false
+    EndIf
+    If ((UI.Get(menuName, "root1.ltJapaneseView") as int) != view)
+        Return false
+    EndIf
+    If (request > 0 && (UI.Get(menuName, "root1.ltJapaneseRequest") as int) != request)
+        Return false
+    EndIf
+    Return (UI.Get(menuName, "root1.ltSession") as int) == token && token == holotapeSession && menuName == holotapeMenu
+EndFunction
+
+; Keep native lookups independent of settings writes and their acknowledgments.
+Function HolotapeJapanese(int token, int view, int request, string kana)
+    string menuName = holotapeMenu
+    If (menuName == "" || token <= 0 || view <= 0 || request < 0)
+        Return
+    EndIf
+    If ((request == 0 && kana != "") || (request > 0 && kana == ""))
+        Return
+    EndIf
+    If (!JapaneseSearchCurrent(menuName, token, view, request))
+        Return
+    EndIf
+
+    float deadline = Utility.GetCurrentRealTime() + 3.0
+    int polls = 0
+    string[] results
+    int job = 0
+    If (HolotapeStatus() == 0)
+        job = -1
+    EndIf
+    While (job != 0 && polls < 30 && Utility.GetCurrentRealTime() < deadline)
+        ; A cancelled edit may still be finishing on the single IME thread.
+        If (job < 0)
+            job = LTMN2:LootMan.StartJapaneseSearch(kana)
+        EndIf
+        If (job > 0)
+            results = LTMN2:LootMan.PollJapaneseSearch(job)
+            If (results && results.Length > 0)
+                job = 0
+            EndIf
+        EndIf
+        If (job != 0)
+            polls += 1
+            Utility.WaitMenuMode(0.1)
+            If (!JapaneseSearchCurrent(menuName, token, view, request))
+                Return
+            EndIf
+        EndIf
+    EndWhile
+
+    ; With no payload the movie keeps the original text and literal search.
+    Var[] args = new Var[3]
+    args[0] = token
+    args[1] = view
+    args[2] = request
+    If (results && results.Length > 0 && results[0] != "")
+        int i = 0
+        While (i < results.Length)
+            args.Add(results[i])
+            i += 1
+        EndWhile
+    EndIf
+    If (JapaneseSearchCurrent(menuName, token, view, request))
+        UI.Invoke(menuName, "root1.ltJapanese", args)
+    EndIf
+EndFunction
+
+string Function OpenHolotapeMenu()
+    If (UI.IsMenuOpen(PIPBOY_HOLOTAPE_MENU))
+        Return PIPBOY_HOLOTAPE_MENU
+    ElseIf (UI.IsMenuOpen(TERMINAL_HOLOTAPE_MENU))
+        Return TERMINAL_HOLOTAPE_MENU
+    EndIf
+    Return ""
+EndFunction
+
+Event OnMenuOpenCloseEvent(string menuName, bool opening)
+    If (menuName != PIPBOY_HOLOTAPE_MENU && menuName != TERMINAL_HOLOTAPE_MENU)
+        Return
+    EndIf
+
+    ResetHolotapeKeys()
+    If (!opening && !UI.IsMenuOpen(menuName))
+        If (holotapeMenu == menuName)
+            holotapeMenu = ""
+        EndIf
+        ScheduleHolotapeAction()
+    EndIf
+EndEvent
+
+int Function HolotapeStatus()
+    If (properties.IsUninstalled)
+        Return 3
+    ElseIf (F4SE.GetPluginVersion("lootman") < 0)
+        If (properties.IsInstalled)
+            Return 4
+        EndIf
+        Return 5
+    ElseIf (!properties.IsInstalled)
+        Return 1
+    ElseIf (!properties.IsInitialized)
+        Return 2
+    EndIf
+    Return 0
+EndFunction
+
+Function HolotapeReady(string version)
+    If (version != "v1" || holotapeBusy)
+        Return
+    EndIf
+    ; Claim this session before the first UI call can suspend a Ready retry.
+    holotapeBusy = true
+    int sessionBefore = holotapeSession
+    string menuName = OpenHolotapeMenu()
+    If (menuName == "")
+        holotapeBusy = false
+        Return
+    EndIf
+    int movieSession = UI.Get(menuName, "root1.ltSession") as int
+    If (holotapeSession != sessionBefore)
+        Return
+    EndIf
+    If (movieSession == 0 && UI.IsMenuOpen(menuName))
+        holotapeSession += 1
+        If (holotapeSession <= 0)
+            holotapeSession = 1
+        EndIf
+        holotapeMenu = menuName
+        holotapeLastRequest = 0
+        holotapeLastAccepted = true
+        holotapeLastActual = 0
+        ResetHolotapeKeys()
+        sessionBefore = holotapeSession
+        SendHolotapeSnapshot(menuName)
+    EndIf
+    If (holotapeSession == sessionBefore)
+        holotapeBusy = false
+    EndIf
+EndFunction
+
+Function SendHolotapeSnapshot(string menuName)
+    LTMN2:MCM mcmQuest = LTMN2:MCM.GetInstance()
+    Var[] args = new Var[74]
+    args[0] = holotapeSession
+    args[1] = Game.UsingGamepad()
+    args[2] = HolotapeStatus()
+    args[3] = mcmQuest.IsBusyUtility || holotapeActionPending != ""
+    ; Gameplay timers can still be paused if the tape is replayed from the Pip-Boy.
+    If (holotapeActionPending != "")
+        args[2] = 6
+    EndIf
+    int index = 0
+    While (index < holotapeSettingNames.Length)
+        args[4 + index] = LTMN2:Config.ReadHolotapeSetting(properties, mcmQuest, holotapeSettingNames[index])
+        index += 1
+    EndWhile
+    int slot = 0
+    While (slot < holotapeBindings.Length)
+        args[4 + index + slot] = holotapeBindings[slot]
+        slot += 1
+    EndWhile
+    ; The installed NOTE follows the player's installer choice, independent of the game's language.
+    Form configTape = Game.GetFormFromFile(0x000FB6, "LootMan.esp")
+    args[73] = ""
+    If (configTape)
+        args[73] = configTape.GetName()
+    EndIf
+    If (holotapeMenu == menuName && UI.IsMenuOpen(menuName))
+        UI.Invoke(menuName, "root1.ltUpdate", args)
+    EndIf
+EndFunction
+
+Function HolotapeChange(int index, float value, int token, int request)
+    If (index >= 0 && index < 69)
+        ApplyHolotapeRequest(index, value, "", token, request)
+    EndIf
+EndFunction
+
+Function HolotapeAction(string actionName, int token, int request)
+    ApplyHolotapeRequest(-1, 0.0, actionName, token, request)
+EndFunction
+
+Function ApplyHolotapeRequest(int index, float value, string actionName, int token, int request)
+    string menuName = holotapeMenu
+    If (holotapeBusy || menuName == "" || token != holotapeSession || request < 1 || request < holotapeLastRequest || request > holotapeLastRequest + 1)
+        Return
+    EndIf
+
+    holotapeBusy = true
+    If (!UI.IsMenuOpen(menuName))
+        holotapeBusy = false
+        Return
+    EndIf
+    int movieSession = UI.Get(menuName, "root1.ltSession") as int
+    If (holotapeSession != token)
+        Return
+    EndIf
+    If (movieSession != token || holotapeMenu != menuName)
+        holotapeBusy = false
+        Return
+    EndIf
+
+    bool newRequest = request > holotapeLastRequest
+    int utilityFrom
+    int utilityTo
+    int utilityType
+    LTMN2:MCM mcmQuest
+    If (newRequest)
+        mcmQuest = LTMN2:MCM.GetInstance()
+        int status = HolotapeStatus()
+        bool accepted = false
+        Var actual = 0
+        bool allowEdits = status == 0 && holotapeActionPending == ""
+        If (index < 0)
+            accepted = holotapeActionPending == "" && CanRunHolotapeAction(actionName, status, mcmQuest)
+            If (accepted && actionName == "MoveItems")
+                utilityFrom = mcmQuest.MoveItemsFrom
+                utilityTo = mcmQuest.MoveItemsTo
+                utilityType = mcmQuest.MoveItemsType
+                accepted = utilityFrom != utilityTo
+            ElseIf (accepted && actionName == "ScrapItems")
+                utilityFrom = mcmQuest.ScrapItemsFrom
+                utilityType = mcmQuest.ScrapItemsType
+            EndIf
+        ElseIf (index < holotapeSettingNames.Length)
+            If (allowEdits)
+                accepted = LTMN2:Config.WriteHolotapeSetting(properties, mcmQuest, holotapeSettingNames[index], value)
+            EndIf
+            actual = LTMN2:Config.ReadHolotapeSetting(properties, mcmQuest, holotapeSettingNames[index])
+        Else
+            int slot = index - holotapeSettingNames.Length
+            If (allowEdits)
+                accepted = SetHolotapeBinding(slot, value)
+            EndIf
+            actual = holotapeBindings[slot]
+        EndIf
+        If (holotapeSession != token)
+            Return
+        EndIf
+        holotapeLastRequest = request
+        holotapeLastActual = actual
+        holotapeLastAccepted = accepted
+    EndIf
+
+    Var[] ack = new Var[4]
+    ack[0] = token
+    ack[1] = request
+    ack[2] = holotapeLastActual
+    ack[3] = holotapeLastAccepted
+    bool delivered = false
+    If (holotapeMenu == menuName && UI.IsMenuOpen(menuName))
+        delivered = UI.Invoke(menuName, "root1.ltAck", ack) as bool
+    EndIf
+
+    If (holotapeSession != token)
+        Return
+    EndIf
+    If (newRequest && index < 0 && holotapeLastAccepted)
+        If (!delivered)
+            ; A retry after an interrupted acknowledgment must never run an action
+            ; which the previous movie did not confirm.
+            holotapeLastAccepted = false
+        ElseIf (actionName == "MoveItems" || actionName == "ScrapItems")
+            ; Finish the accepted operation even if the tape closes during the
+            ; native call. Only its original movie may receive the result.
+            int messageId = mcmQuest.RunHolotapeUtility(actionName == "ScrapItems", utilityFrom, utilityTo, utilityType)
+            SendHolotapeUtilityResult(menuName, token, request, messageId)
+        ElseIf (actionName == "Install" || actionName == "Uninstall")
+            holotapeActionPending = actionName
+            ScheduleHolotapeAction()
+        EndIf
+    EndIf
+    If (holotapeSession == token)
+        holotapeBusy = false
+    EndIf
+EndFunction
+
+Function SendHolotapeUtilityResult(string menuName, int token, int request, int messageId)
+    If (holotapeSession != token || holotapeMenu != menuName || !UI.IsMenuOpen(menuName))
+        Return
+    EndIf
+
+    int outcome = 0
+    If (messageId == MESSAGE_UTILITY_PROCESS_COMPLETE)
+        outcome = HOLOTAPE_UTILITY_COMPLETE
+    ElseIf (messageId == MESSAGE_WORKSHOP_NOT_FOUND)
+        outcome = HOLOTAPE_UTILITY_NO_WORKSHOP
+    EndIf
+
+    Var[] args = new Var[3]
+    args[0] = token
+    args[1] = request
+    args[2] = outcome
+    UI.Invoke(menuName, "root1.ltUtilityResult", args)
+EndFunction
+
+bool Function CanRunHolotapeAction(string actionName, int status, LTMN2:MCM mcmQuest)
+    If (actionName == "MoveItems" || actionName == "ScrapItems")
+        Return status == 0 && !mcmQuest.IsBusyUtility
+    ElseIf (actionName == "Install")
+        Return status == 1
+    ElseIf (actionName == "Uninstall")
+        Return status == 0 || status == 4
+    EndIf
+    Return false
+EndFunction
+
+Function ScheduleHolotapeAction()
+    If (holotapeActionPending != "")
+        StartTimer(0.1, TIMER_HOLOTAPE_ACTION)
+    EndIf
+EndFunction
+
+Function RunHolotapeAction()
+    If (holotapeActionPending == "")
+        Return
+    ElseIf (OpenHolotapeMenu() != "")
+        ScheduleHolotapeAction()
+        Return
+    EndIf
+
+    string actionName = holotapeActionPending
+    holotapeActionPending = ""
+    LTMN2:MCM mcmQuest = LTMN2:MCM.GetInstance()
+    If (!CanRunHolotapeAction(actionName, HolotapeStatus(), mcmQuest))
+        Return
+    EndIf
+    If (actionName == "Install")
+        mcmQuest.Install()
+    ElseIf (actionName == "Uninstall")
+        mcmQuest.Uninstall()
+    EndIf
+EndFunction
+
+bool Function SetHolotapeBinding(int slot, float value)
+    If (!(value >= 0.0 && value <= 4095.0) || value != value as int)
+        Return false
+    EndIf
+    int binding = value as int
+    If (binding != 0)
+        int keyCode = binding % 512
+        int mask = binding / 512
+        If (keyCode == 27 || keyCode == 277)
+            Return false
+        EndIf
+        If (IsHolotapePad(keyCode) || IsHolotapeModifier(keyCode))
+            If (mask != 0)
+                Return false
+            EndIf
+        ElseIf (!IsHolotapeKeyboardKey(keyCode))
+            Return false
+        EndIf
+
+        int previousSlot = holotapeBindings.Find(binding)
+        If (previousSlot >= 0 && previousSlot != slot)
+            Return false
+        EndIf
+    EndIf
+    holotapeBindings[slot] = binding
+    UpdateHolotapeHasBindings()
+    Return true
+EndFunction
+
+; Keep the usual path for an unconfigured set of hotkeys cheap.
+Function UpdateHolotapeHasBindings()
+    holotapeHasBindings = holotapeBindings[0] != 0 || holotapeBindings[1] != 0 || holotapeBindings[2] != 0 || holotapeBindings[3] != 0 || holotapeBindings[4] != 0
+EndFunction
+
+bool Function IsHolotapePad(int keyCode)
+    Return keyCode >= 266 && keyCode <= 281
+EndFunction
+
+bool Function IsHolotapeModifier(int keyCode)
+    Return keyCode >= 160 && keyCode <= 165
+EndFunction
+
+; Use the physical Fallout 4/F4SE key codes that the movie's capture accepts.
+bool Function IsHolotapeKeyboardKey(int keyCode)
+    Return keyCode == 8 || keyCode == 9 || keyCode == 13 || keyCode == 19 || keyCode == 20 || keyCode == 27 || (keyCode >= 32 && keyCode <= 40) || (keyCode >= 44 && keyCode <= 46) || (keyCode >= 48 && keyCode <= 57) || (keyCode >= 65 && keyCode <= 90) || keyCode == 93 || (keyCode >= 96 && keyCode <= 107) || (keyCode >= 109 && keyCode <= 123) || keyCode == 144 || keyCode == 145 || IsHolotapeModifier(keyCode) || (keyCode >= 186 && keyCode <= 191) || (keyCode >= 219 && keyCode <= 222)
+EndFunction
+
+Function StartHolotapeKeyRegistration(bool subscribe)
+    holotapeInputGeneration += 1
+    Var[] args = new Var[2]
+    args[0] = holotapeInputGeneration
+    args[1] = subscribe
+    CallFunctionNoWait("RegisterHolotapeKeyLanes", args)
+EndFunction
+
+Function RegisterHolotapeKeyLanes(int generation, bool subscribe)
+    RegisterHolotapeKey(276, generation, subscribe)
+    RegisterHolotapeKey(277, generation, subscribe)
+    int lane = 0
+    While (lane < 16 && generation == holotapeInputGeneration)
+        Var[] args = new Var[3]
+        args[0] = lane
+        args[1] = generation
+        args[2] = subscribe
+        CallFunctionNoWait("RegisterHolotapeKeyLane", args)
+        lane += 1
+    EndWhile
+EndFunction
+
+Function RegisterHolotapeKeyLane(int lane, int generation, bool subscribe)
+    int pad = 266 + lane
+    If (pad != 276 && pad != 277)
+        RegisterHolotapeKey(pad, generation, subscribe)
+    EndIf
+    int keyCode = 8 + lane
+    While (keyCode <= 222 && generation == holotapeInputGeneration)
+        If (IsHolotapeKeyboardKey(keyCode))
+            RegisterHolotapeKey(keyCode, generation, subscribe)
+        EndIf
+        keyCode += 16
+    EndWhile
+EndFunction
+
+Function RegisterHolotapeKey(int keyCode, int generation, bool subscribe)
+    If (generation != holotapeInputGeneration)
+        Return
+    EndIf
+    If (subscribe)
+        RegisterForKey(keyCode)
+        ; Cleanup can start while a native registration call is queued.
+        If (generation != holotapeInputGeneration && properties.IsUninstalled)
+            UnregisterForKey(keyCode)
+        EndIf
+    Else
+        UnregisterForKey(keyCode)
+    EndIf
+EndFunction
+
+Function ResetHolotapeKeys()
+    holotapeModifierHeld = new bool[6]
+    holotapeSoloKey = 0
+EndFunction
+
+int Function HolotapeModifierMask()
+    int mask = 0
+    If (holotapeModifierHeld[0] || holotapeModifierHeld[1])
+        mask += 1
+    EndIf
+    If (holotapeModifierHeld[2] || holotapeModifierHeld[3])
+        mask += 2
+    EndIf
+    If (holotapeModifierHeld[4] || holotapeModifierHeld[5])
+        mask += 4
+    EndIf
+    Return mask
+EndFunction
+
+Event OnKeyDown(int keyCode)
+    HandleHolotapeKey(keyCode, true)
+EndEvent
+
+Event OnKeyUp(int keyCode, float duration)
+    HandleHolotapeKey(keyCode, false, duration)
+EndEvent
+
+Function HandleHolotapeKey(int keyCode, bool pressed, float duration = 0.0)
+    string menuName = holotapeMenu
+    If (menuName == "" && (keyCode == 276 || keyCode == 277))
+        menuName = OpenHolotapeMenu()
+    EndIf
+    If (menuName != "" && UI.IsMenuOpen(menuName))
+        ForwardHolotapeKey(menuName, keyCode, pressed)
+        Return
+    EndIf
+
+    If (!holotapeHasBindings)
+        Return
+    EndIf
+
+    ; Record edges before calling into other scripts. A rapid Shift+P must
+    ; see Shift even when the menu-mode checks for that press have not returned.
+    int slot = -1
+    If (pressed && keyCode != holotapeSoloKey)
+        holotapeSoloKey = 0
+    EndIf
+    If (keyCode >= 160 && keyCode <= 165)
+        If (pressed)
+            bool solo = HolotapeModifierMask() == 0
+            holotapeModifierHeld[keyCode - 160] = true
+            If (solo && holotapeBindings.Find(keyCode) >= 0)
+                holotapeSoloKey = keyCode
+                If (Utility.IsInMenuMode() && holotapeSoloKey == keyCode)
+                    holotapeSoloKey = 0
+                EndIf
+            EndIf
+            Return
+        EndIf
+        holotapeModifierHeld[keyCode - 160] = false
+        If (holotapeSoloKey != keyCode)
+            Return
+        EndIf
+        holotapeSoloKey = 0
+        If (duration >= 0.0 && duration <= 0.45)
+            slot = holotapeBindings.Find(keyCode)
+        EndIf
+    ElseIf (pressed)
+        int mask = 0
+        If (!IsHolotapePad(keyCode))
+            mask = HolotapeModifierMask()
+        EndIf
+        slot = holotapeBindings.Find(keyCode + 512 * mask)
+    EndIf
+    If (slot < 0 || !properties.IsInitialized || properties.IsUninstalled)
+        Return
+    EndIf
+    If (!Utility.IsInMenuMode() && !UI.IsMenuOpen("PipboyMenu") && OpenHolotapeMenu() == "")
+        RunHolotapeHotkey(slot)
+    EndIf
+EndFunction
+
+Function ForwardHolotapeKey(string menuName, int keyCode, bool pressed)
+    int token = holotapeSession
+    If (!IsHolotapePad(keyCode))
+        If (!IsHolotapeModifier(keyCode) && !(UI.Get(menuName, "root1.ltKeyboardInput") as bool))
+            Return
+        EndIf
+        If (menuName != holotapeMenu || token != holotapeSession)
+            Return
+        EndIf
+    EndIf
+    Var[] args = new Var[3]
+    args[0] = token
+    args[1] = keyCode
+    args[2] = pressed
+    UI.Invoke(menuName, "root1.ltSessionButton", args)
+EndFunction
+
+Function RunHolotapeHotkey(int slot)
+    LTMN2:MCM mcmQuest = LTMN2:MCM.GetInstance()
+    If (slot == 0)
+        mcmQuest.ToggleEnableLootManInternal(true)
+    ElseIf (slot == 1)
+        mcmQuest.OpenLootManInventoryInternal(true)
+    ElseIf (slot == 2)
+        mcmQuest.ToggleLinkToWorkshopInternal(true)
+    ElseIf (slot == 3)
+        mcmQuest.ExecuteLootingInternal(true)
+    ElseIf (slot == 4)
+        mcmQuest.DumpNearbyObjectDiagnosticsInternal(true)
+    EndIf
 EndFunction
 
 ; Register events and start initialization after the install gate passes.
@@ -670,6 +1316,7 @@ Function Uninstall()
     UnregisterForRemoteEvent(player, "OnLocationChange")
     UnregisterForRemoteEvent(properties.LootManRef, "OnItemAdded")
 
+    RetireHolotape()
     StopLegacyWorkerManagers()
     RemoveLootManSupplyLinks()
 

@@ -102,7 +102,7 @@ describe("mcm fallback config delivery", () => {
 		// checked by position inside the function body -- a `contains` would still pass
 		// if the call ran before the flip. The body ends at EndFunction, so a call
 		// found here is also necessarily inside the function.
-		const toggle = extractPapyrusFunction(mcmScript, "ToggleEnableLootMan");
+		const toggle = extractPapyrusFunction(mcmScript, "ToggleEnableLootManInternal");
 		const flipIndex = toggle.indexOf("properties.EnableLootMan = !properties.EnableLootMan");
 		const applyIndex = toggle.indexOf('ApplySettingSideEffects("EnableLootMan")');
 		expect(flipIndex, "ToggleEnableLootMan must flip the stored property").toBeGreaterThanOrEqual(0);

@@ -62,6 +62,16 @@ int Function LootNearbyReferences(ObjectReference player, ObjectReference dest, 
 ; Result layout: [processed, successful, moved stacks, hit object limit, hit time budget, candidates, ACTI, ALCH, AMMO, ARMO, BOOK, CONT, FLOR, INGR, KEYM, MISC, NPC_, WEAP].
 int[] Function LootNearbyEnabledReferences(ObjectReference player, ObjectReference dest, ObjectReference activator, ObjectReference workshop, int enabledFormTypeMask, int itemType, bool playPickupSound, bool playContainerAnimation, bool unlockLockedContainer, Form bobbyPin, Perk locksmith01, Perk locksmith02, Perk locksmith03, Perk locksmith04) global native
 
+; Return up to 100 distinct recently collected items, newest first, as category:count:name.
+; Category is an ITEM_TYPE bit from LTMN2:Properties, or 256 for other items.
+string[] Function GetRecentLootItems() global native
+
+; Empty input requests readings for recent items. A positive job ID can be polled.
+int Function StartJapaneseSearch(string kana) global native
+
+; Empty while pending. An empty first string indicates an unavailable result.
+string[] Function PollJapaneseSearch(int job) global native
+
 ; Scrap matching inventory items into componentReceiver.
 Function ScrapInventoryItems(ObjectReference inventoryOwner, ObjectReference componentReceiver, int itemType) global native
 int[] Function ScrapInventoryItemsWithResults(ObjectReference inventoryOwner, ObjectReference componentReceiver, int itemType) global native

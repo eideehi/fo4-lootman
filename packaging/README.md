@@ -29,8 +29,10 @@ pnpm run package:build -- --no-papyrus
 - `pnpm run package:clean` - remove current version build temp output
 - `pnpm run package:clean:wsl-build` - remove the persistent DLL build stage under `WSL_STAGE_DIR/build`
 - `pnpm run package:clean:all` - remove all build output including cache and all of `WSL_STAGE_DIR`
+- `pnpm run package:holotape` - rebuild the shared [configuration holotape movie](holotape/README.md) after editing the menu
 - `pnpm run package:build` - build production artifacts and create a distributable FOMOD archive
 - `pnpm run package:smoke` - build the separate developer ESP, four PEX scripts and `LootMan-Smoke.7z`
+- `pnpm run package:smoke:holotape` - build the [standalone Pip-Boy menu smoke](../docs/workflows/smoke-tests.md#automated-holotape-smoke) in `packaging/build/holotape-smoke/mod/`
 - `pnpm run package:smoke:verify -- <log-path> <fresh-run-token> [suite]` - verify the latest recorded smoke attempt for the selected suite (defaults to `all`)
 - `pnpm run package:deploy` - deploy production artifacts into the game Data directory
 - `pnpm run package:deploy:dev` - build production artifacts with Papyrus and deploy them into the game Data directory

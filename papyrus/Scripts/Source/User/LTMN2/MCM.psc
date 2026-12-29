@@ -53,6 +53,8 @@ int LOG_LEVEL_OFF = 6 const
 Actor player
 LTMN2:Properties properties
 LTMN2:System system
+float[] lastHotkeyTimes
+int[] unmatchedHotkeys
 
 Function LogMcmEvent(string eventName, string fields = "", int logLevel = 2)
     LTMN2:LootMan.LogEvent("mcm", eventName, fields, logLevel)
@@ -80,9 +82,42 @@ Function SyncLogLevelFromNative(bool refreshMenu = false)
         LogMcmEvent("log_level_synced", "native_level=" + nativeLogLevel + " previous_level=" + previousLogLevel + " changed=true", LOG_LEVEL_DEBUG)
 
         If (refreshMenu)
-            MCM.RefreshMenu()
+            RefreshOptionalMenu()
         EndIf
     EndIf
+EndFunction
+
+; F4MCM is an optional F4SE plugin. The LootMan quest also handles the movie
+; and terminal callbacks when the external MCM script is unavailable.
+Function RefreshOptionalMenu()
+    If (F4SE.GetPluginVersion("F4MCM") >= 0)
+        MCM.RefreshMenu()
+    EndIf
+EndFunction
+
+bool Function AcceptHotkey(int index, bool fromHolotape)
+    If (!lastHotkeyTimes || !unmatchedHotkeys)
+        lastHotkeyTimes = new float[5]
+        unmatchedHotkeys = new int[5]
+    EndIf
+    ; Pair callbacks from opposite sources only. Two rapid presses can
+    ; enqueue both MCM callbacks before either holotape callback arrives.
+    int source = 1
+    If (fromHolotape)
+        source = -1
+    EndIf
+    float now = Utility.GetCurrentRealTime()
+    float previous = lastHotkeyTimes[index]
+    int pending = unmatchedHotkeys[index]
+    If (now < previous || now - previous >= 0.2)
+        pending = 0
+    EndIf
+    unmatchedHotkeys[index] = pending + source
+    If (pending * source < 0)
+        Return false
+    EndIf
+    lastHotkeyTimes[index] = now
+    Return true
 EndFunction
 
 Event OnInit()
@@ -96,28 +131,52 @@ Event OnQuestShutdown()
 EndEvent
 
 Event OnTimer(int aiTimerId)
-    ; Move and scrap requests wait for the menu to close. The quest can stop in between.
+    ; MCM requests wait for its menu to close. The quest can stop in between.
     If (properties.IsNotInstalled || properties.IsNotInitialized || properties.IsUninstalled)
         SetUtilityBusy(false)
         Return
     EndIf
-    int messageId = 0
     If (aiTimerId == TIMER_MOVE_ITEMS)
-        messageId = MoveItemsInternal()
+        FinishUtility(false, MoveItemsFrom, MoveItemsTo, MoveItemsType)
     ElseIf (aiTimerId == TIMER_SCRAP_ITEMS)
-        messageId = ScrapItemsInternal()
+        FinishUtility(true, ScrapItemsFrom, 0, ScrapItemsType)
+    EndIf
+EndEvent
+
+; Use the selectors confirmed by the movie. Gameplay timers are paused and
+; the holotape displays the result itself.
+int Function RunHolotapeUtility(bool scrap, int source, int destination, int itemType)
+    If (properties.IsNotInstalled || properties.IsNotInitialized || properties.IsUninstalled || IsBusyUtility)
+        Return 0
     EndIf
 
+    SetUtilityBusy(true)
+    int messageId = DispatchUtility(scrap, source, destination, itemType)
+    SetUtilityBusy(false)
+    Return messageId
+EndFunction
+
+int Function DispatchUtility(bool scrap, int source, int destination, int itemType)
+    If (scrap)
+        Return ScrapItemsInternal(source, itemType)
+    EndIf
+    Return MoveItemsInternal(source, destination, itemType)
+EndFunction
+
+Function FinishUtility(bool scrap, int source, int destination, int itemType)
+    int messageId = DispatchUtility(scrap, source, destination, itemType)
     Utility.Wait(0.5)
     SetUtilityBusy(false)
     If (messageId > 0 && !properties.IsUninstalled)
         system.ShowMessageImmediate(messageId)
     EndIf
-EndEvent
+EndFunction
 
 Function Initialize()
     ; Mirror native log level and reset utility state on load.
     SetUtilityBusy(false)
+    lastHotkeyTimes = new float[5]
+    unmatchedHotkeys = new int[5]
     SyncLogLevelFromNative(true)
 
     RegisterForExternalEvent("OnMCMSettingChange|LootMan", "OnMCMSettingChange")
@@ -252,46 +311,46 @@ Function MoveItems()
     EndIf
 
     SetUtilityBusy(true)
-    MCM.RefreshMenu()
+    RefreshOptionalMenu()
 
     StartTimer(0.5, TIMER_MOVE_ITEMS)
 EndFunction
 
-int Function MoveItemsInternal()
-    ObjectReference fromInventory = GetTargetInventory(MoveItemsFrom)
-    ObjectReference toInventory = GetTargetInventory(MoveItemsTo)
-    If ((!fromInventory && MoveItemsFrom == INVENTORY_WORKSHOP) || (!toInventory && MoveItemsTo == INVENTORY_WORKSHOP))
+int Function MoveItemsInternal(int source, int destination, int itemType)
+    ObjectReference fromInventory = GetTargetInventory(source)
+    ObjectReference toInventory = GetTargetInventory(destination)
+    If ((!fromInventory && source == INVENTORY_WORKSHOP) || (!toInventory && destination == INVENTORY_WORKSHOP))
         Return system.MESSAGE_WORKSHOP_NOT_FOUND
     EndIf
     If (!fromInventory || !toInventory || fromInventory == toInventory)
         Return 0
     EndIf
 
-    If (MoveItemsType < MOVE_ITEM_ALL || MoveItemsType > MOVE_ITEM_KEY)
+    If (itemType < MOVE_ITEM_ALL || itemType > MOVE_ITEM_KEY)
         Return 0
     EndIf
 
     int type = 0
     int sub = -1
-    If (MoveItemsType == MOVE_ITEM_ALL)
+    If (itemType == MOVE_ITEM_ALL)
         type = properties.ITEM_TYPE_ALL
-    ElseIf (MoveItemsType == MOVE_ITEM_WEAPON)
+    ElseIf (itemType == MOVE_ITEM_WEAPON)
         type = properties.ITEM_TYPE_WEAP
-    ElseIf (MoveItemsType == MOVE_ITEM_ARMOR)
+    ElseIf (itemType == MOVE_ITEM_ARMOR)
         type = properties.ITEM_TYPE_ARMO
-    ElseIf (MoveItemsType == MOVE_ITEM_CONSUMABLE)
+    ElseIf (itemType == MOVE_ITEM_CONSUMABLE)
         type = properties.ITEM_TYPE_ALCH
-    ElseIf (MoveItemsType == MOVE_ITEM_JUNK)
+    ElseIf (itemType == MOVE_ITEM_JUNK)
         type = properties.ITEM_TYPE_MISC
         sub = 0
-    ElseIf (MoveItemsType == MOVE_ITEM_MODS)
+    ElseIf (itemType == MOVE_ITEM_MODS)
         type = properties.ITEM_TYPE_MISC
         sub = 1
-    ElseIf (MoveItemsType == MOVE_ITEM_AMMO)
+    ElseIf (itemType == MOVE_ITEM_AMMO)
         type = properties.ITEM_TYPE_AMMO
-    ElseIf (MoveItemsType == MOVE_ITEM_BOOK)
+    ElseIf (itemType == MOVE_ITEM_BOOK)
         type = properties.ITEM_TYPE_BOOK
-    ElseIf (MoveItemsType == MOVE_ITEM_KEY)
+    ElseIf (itemType == MOVE_ITEM_KEY)
         type = properties.ITEM_TYPE_KEYM
     EndIf
 
@@ -312,32 +371,32 @@ Function ScrapItems()
     EndIf
 
     SetUtilityBusy(true)
-    MCM.RefreshMenu()
+    RefreshOptionalMenu()
 
     StartTimer(0.5, TIMER_SCRAP_ITEMS)
 EndFunction
 
-int Function ScrapItemsInternal()
-    ObjectReference fromInventory = GetTargetInventory(ScrapItemsFrom)
-    If (!fromInventory && ScrapItemsFrom == INVENTORY_WORKSHOP)
+int Function ScrapItemsInternal(int source, int itemType)
+    ObjectReference fromInventory = GetTargetInventory(source)
+    If (!fromInventory && source == INVENTORY_WORKSHOP)
         Return system.MESSAGE_WORKSHOP_NOT_FOUND
     EndIf
     If (!fromInventory)
         Return 0
     EndIf
 
-    If (ScrapItemsType < SCRAP_ITEM_ALL || ScrapItemsType > SCRAP_ITEM_JUNK)
+    If (itemType < SCRAP_ITEM_ALL || itemType > SCRAP_ITEM_JUNK)
         Return 0
     EndIf
 
     int type = 0
-    If (ScrapItemsType == SCRAP_ITEM_ALL)
+    If (itemType == SCRAP_ITEM_ALL)
         type = properties.ITEM_TYPE_WEAP + properties.ITEM_TYPE_ARMO + properties.ITEM_TYPE_MISC
-    ElseIf (ScrapItemsType == SCRAP_ITEM_WEAPON)
+    ElseIf (itemType == SCRAP_ITEM_WEAPON)
         type = properties.ITEM_TYPE_WEAP
-    ElseIf (ScrapItemsType == SCRAP_ITEM_ARMOR)
+    ElseIf (itemType == SCRAP_ITEM_ARMOR)
         type = properties.ITEM_TYPE_ARMO
-    ElseIf (ScrapItemsType == SCRAP_ITEM_JUNK)
+    ElseIf (itemType == SCRAP_ITEM_JUNK)
         type = properties.ITEM_TYPE_MISC
     EndIf
 
@@ -351,7 +410,7 @@ EndFunction
 Function Install()
     If (properties.IsNotInstalled)
         system.Install()
-        MCM.RefreshMenu()
+        RefreshOptionalMenu()
     EndIf
 EndFunction
 
@@ -362,12 +421,19 @@ Function Uninstall()
         SetUtilityBusy(false)
         system.Uninstall()
         self.Stop()
-        MCM.RefreshMenu()
+        RefreshOptionalMenu()
     EndIf
 EndFunction
 
 Function ToggleEnableLootMan()
+    ToggleEnableLootManInternal(false)
+EndFunction
+
+Function ToggleEnableLootManInternal(bool fromHolotape)
     If (properties.IsNotInstalled || properties.IsNotInitialized || properties.IsUninstalled)
+        Return
+    EndIf
+    If (!AcceptHotkey(0, fromHolotape))
         Return
     EndIf
 
@@ -382,7 +448,14 @@ Function ToggleEnableLootMan()
 EndFunction
 
 Function OpenLootManInventory()
+    OpenLootManInventoryInternal(false)
+EndFunction
+
+Function OpenLootManInventoryInternal(bool fromHolotape)
     If (properties.IsNotInstalled || properties.IsNotInitialized || properties.IsUninstalled)
+        Return
+    EndIf
+    If (!AcceptHotkey(1, fromHolotape))
         Return
     EndIf
 
@@ -390,7 +463,14 @@ Function OpenLootManInventory()
 EndFunction
 
 Function ToggleLinkToWorkshop()
+    ToggleLinkToWorkshopInternal(false)
+EndFunction
+
+Function ToggleLinkToWorkshopInternal(bool fromHolotape)
     If (properties.IsNotInstalled || properties.IsNotInitialized || properties.IsUninstalled)
+        Return
+    EndIf
+    If (!AcceptHotkey(2, fromHolotape))
         Return
     EndIf
 
@@ -420,7 +500,14 @@ Function ToggleLinkToWorkshop()
 EndFunction
 
 Function ExecuteLooting()
+    ExecuteLootingInternal(false)
+EndFunction
+
+Function ExecuteLootingInternal(bool fromHolotape)
     If (properties.IsNotInstalled || properties.IsNotInitialized || properties.IsUninstalled)
+        Return
+    EndIf
+    If (!AcceptHotkey(3, fromHolotape))
         Return
     EndIf
 
@@ -429,7 +516,14 @@ Function ExecuteLooting()
 EndFunction
 
 Function DumpNearbyObjectDiagnostics()
+    DumpNearbyObjectDiagnosticsInternal(false)
+EndFunction
+
+Function DumpNearbyObjectDiagnosticsInternal(bool fromHolotape)
     If (properties.IsNotInstalled || properties.IsNotInitialized || properties.IsUninstalled)
+        Return
+    EndIf
+    If (!AcceptHotkey(4, fromHolotape))
         Return
     EndIf
 

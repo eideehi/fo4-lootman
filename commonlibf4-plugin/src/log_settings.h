@@ -12,6 +12,7 @@ namespace log_settings
 	std::string_view GetLogLevelName(std::int32_t logLevel);
 	bool ShouldLog(std::int32_t logLevel);
 	bool IsRuntimeProbeEnabled();
+	bool IsJapaneseSearchEnabled();
 	void SetLogLevel(std::int32_t logLevel);
 	void Initialize();
 }

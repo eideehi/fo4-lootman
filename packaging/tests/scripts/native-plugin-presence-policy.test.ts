@@ -191,6 +191,10 @@ describe("native plugin presence policy", () => {
 		expect(onTimerStatements[1], "the probe branch must call the probe and nothing else first").toBe(
 			"ProbeNativePlugin()",
 		);
+		// A save with a missing plugin must still be able to open the recovery menu.
+		const setup = extractPapyrusFunction(systemScript, "SetupHolotape");
+		expect(setup).toContain('RegisterForExternalEvent("LTMN_ConfigReady", "HolotapeReady")');
+		expect(setup).not.toMatch(/LTMN2:LootMan\.|LogSystemEvent\(/);
 		const beforeProbeDispatch = onTimerStatements.slice(0, onTimerStatements.indexOf("ProbeNativePlugin()"));
 		expect(
 			beforeProbeDispatch.join("\n"),
@@ -230,7 +234,7 @@ describe("native plugin presence policy", () => {
 		// without lootman.dll aborts the frame before the subscription exists, and
 		// the save is then stuck showing the warning forever.
 		expect(
-			papyrusStatements(extractPapyrusEvent(systemScript, "OnInit")).slice(0, 7),
+			papyrusStatements(extractPapyrusEvent(systemScript, "OnInit")).slice(0, 8),
 			"OnInit must resolve properties, arm the probe and register the load event before its first native call",
 		).toEqual([
 			"properties = LTMN2:Properties.GetInstance()",
@@ -244,6 +248,7 @@ describe("native plugin presence policy", () => {
 			// is an F4SE native - but F4SE is a hard prerequisite and is loaded in
 			// exactly that failure mode. See packed-subtype-mask-policy.
 			"properties.RecomputePackedMasks()",
+			"SetupHolotape()",
 			'LogSystemEvent("first_run", "version=" + GetVersionString(MOD_VERSION))',
 		]);
 

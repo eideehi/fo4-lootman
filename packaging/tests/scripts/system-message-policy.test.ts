@@ -64,21 +64,27 @@ describe("system message policy", () => {
 			"DumpNearbyObjectDiagnostics",
 		]);
 
-		const toggleEnable = extractPapyrusFunction(mcmScript, "ToggleEnableLootMan");
+		const toggleEnable = extractPapyrusFunction(mcmScript, "ToggleEnableLootManInternal");
 		expect(toggleEnable).toContain("system.ShowMessageImmediate(system.MESSAGE_ENABLED)");
 		expect(toggleEnable).toContain("system.ShowMessageImmediate(system.MESSAGE_DISABLED)");
 		expect(toggleEnable).not.toContain("system.ShowMessage(");
 
-		const toggleWorkshop = extractPapyrusFunction(mcmScript, "ToggleLinkToWorkshop");
+		const toggleWorkshop = extractPapyrusFunction(mcmScript, "ToggleLinkToWorkshopInternal");
 		expect(toggleWorkshop).toContain("system.ShowWorkshopMessageImmediate(system.MESSAGE_LINKED_TO_WORKSHOP, workshop.myLocation)");
 		expect(toggleWorkshop).toContain("system.ShowWorkshopMessageImmediate(system.MESSAGE_UNLINKED_TO_WORKSHOP, workshopLocation)");
 		expect(toggleWorkshop).toContain("system.ShowMessageImmediate(system.MESSAGE_WORKSHOP_NOT_FOUND)");
 
 		const timer = extractPapyrusEvent(mcmScript, "OnTimer");
-		expect(timer).toContain("messageId = MoveItemsInternal()");
-		expect(timer).toContain("messageId = ScrapItemsInternal()");
-		expect(timer).toMatch(/SetUtilityBusy\(false\)\s+If \(messageId > 0 && !properties.IsUninstalled\)\s+system.ShowMessageImmediate\(messageId\)/);
-		expect(timer).not.toContain("system.ShowMessage(");
+		expect(timer).toContain("FinishUtility(false, MoveItemsFrom, MoveItemsTo, MoveItemsType)");
+		expect(timer).toContain("FinishUtility(true, ScrapItemsFrom, 0, ScrapItemsType)");
+		const holotape = extractPapyrusFunction(mcmScript, "RunHolotapeUtility");
+		expect(holotape).not.toMatch(/ShowMessage|FinishUtility/);
+		const finish = extractPapyrusFunction(mcmScript, "FinishUtility");
+		for (const body of [holotape, finish]) {
+			expect(body).toContain("int messageId = DispatchUtility(scrap, source, destination, itemType)");
+		}
+		expect(finish).toMatch(/SetUtilityBusy\(false\)\s+If \(messageId > 0 && !properties.IsUninstalled\)\s+system.ShowMessageImmediate\(messageId\)/);
+		expect(finish).not.toContain("system.ShowMessage(");
 
 		const settingChange = extractPapyrusFunction(mcmScript, "ApplySettingSideEffects");
 		expect(settingChange).toContain("system.ShowWorkshopMessageImmediate(system.MESSAGE_LINKED_TO_WORKSHOP, workshop.myLocation)");
@@ -91,11 +97,11 @@ describe("system message policy", () => {
 
 	it("reports a missing workshop and only announces completion after dispatching the utility", () => {
 		const move = extractPapyrusFunction(mcmScript, "MoveItemsInternal");
-		expect(move).toContain("!fromInventory && MoveItemsFrom == INVENTORY_WORKSHOP");
-		expect(move).toContain("!toInventory && MoveItemsTo == INVENTORY_WORKSHOP");
+		expect(move).toContain("!fromInventory && source == INVENTORY_WORKSHOP");
+		expect(move).toContain("!toInventory && destination == INVENTORY_WORKSHOP");
 		expect(move).toMatch(/fromInventory == toInventory\)\s+Return 0/);
 		const scrap = extractPapyrusFunction(mcmScript, "ScrapItemsInternal");
-		expect(scrap).toContain("!fromInventory && ScrapItemsFrom == INVENTORY_WORKSHOP");
+		expect(scrap).toContain("!fromInventory && source == INVENTORY_WORKSHOP");
 		for (const body of [move, scrap]) {
 			expect(body).toMatch(/Return system.MESSAGE_WORKSHOP_NOT_FOUND[\s\S]+If \(properties.IsUninstalled\)\s+Return 0\s+EndIf\s+LTMN2:Utils\.\w+InventoryItems\(.*\)\s+Return system.MESSAGE_UTILITY_PROCESS_COMPLETE/);
 		}
@@ -163,7 +169,7 @@ describe("system message policy", () => {
 		expect(timer).toMatch(/Update\(\)\s*If \(!properties\.IsUninstalled\)\s*StartTimer\(1, TIMER_UPDATE\)/);
 		expect(extractPapyrusFunction(systemScript, "ResetLootingTimer")).toContain("!properties.IsUninstalled &&");
 		const queued = extractPapyrusEvent(mcmScript, "OnTimer");
-		expect(queued).toMatch(/properties\.IsUninstalled\)\s*SetUtilityBusy\(false\)\s*Return[\s\S]*MoveItemsInternal\(\)/);
+		expect(queued).toMatch(/properties\.IsUninstalled\)\s*SetUtilityBusy\(false\)\s*Return[\s\S]*FinishUtility\(false,/);
 		const uninstall = extractPapyrusFunction(mcmScript, "Uninstall");
 		expect(uninstall).toMatch(/CancelTimer\(TIMER_MOVE_ITEMS\)\s*CancelTimer\(TIMER_SCRAP_ITEMS\)\s*SetUtilityBusy\(false\)\s*system\.Uninstall\(\)/);
 		const shipment = extractPapyrusEvent(systemScript, "ObjectReference.OnItemAdded");

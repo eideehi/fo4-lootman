@@ -231,8 +231,8 @@ unverified.
 
 The `menu` suite prompts you to close the actual LootMan inventory, enter/stay in
 Workshop mode for the pause and forced tests, and exit when prompted. For its
-terminal stage, use the **real LootMan config holotape**, toggle pickup messages
-once, close the holotape/Pip-Boy, then call ContinueRun. The harness measures the
+holotape stage, play **LootMan Configuration**, open **General**, toggle
+**Pickup messages** once, close the holotape and Pip-Boy, then call ContinueRun. The harness measures the
 changed backing setting and restores it; calling ContinueRun without performing
 the change fails.
 
@@ -483,3 +483,137 @@ time-limit hit or measure native retry state and inventory lock duration.
 Keep the raw log from failed runs, including runs in which the key is never
 reached or no time-limit hit precedes delivery. Reload the pristine save before
 a retry and compare readings using the same game build, save and mod configuration.
+
+## Automated holotape smoke
+
+This standalone quest runs from a fresh disposable game. It uses the normal
+inventory list and selects the installed configuration tape. The product SWF,
+ESP, DLL and BA2 stay unchanged. It runs independently of the 13 suites above.
+
+1. Set up the Papyrus build prerequisites and the [Flex SDK and playerglobal
+   library](../../packaging/holotape/README.md). Run `pnpm run package:smoke:holotape`
+   from the repository root.
+2. Use an isolated game copy with F4SE, an empty test save directory and default
+   LootMan logging (`info`). Use Japanese game text so the pencil's name is
+   `えんぴつ`. Stage the Japanese product files as installed by the FOMOD,
+   without MCM or any loose product PEX overrides. Overlay only
+   `packaging/build/holotape-smoke/mod/`. The starter quest in
+   `LootMan-Freeze.esp` uses its own `LTMN2:FreezeTest` script. Do not combine
+   it with another suite starter or deploy it to your normal game.
+3. Load `LootMan.esp,LootMan-Freeze.esp` in that order and start a new game
+   with `coc ArcjetSystemsExt` from the main menu. Use a background smoke
+   driver that restores settings and stops the game on completion or timeout.
+   Never save. Use `F4SE\lootman.log` for the heartbeat. Keep one fresh log
+   per run. A run starts with `event=mark BOOT holotape` and ends with
+   `event=mark PASS holotape` or `event=mark ERROR reason=… final=1`.
+4. Inspect the `component=holotape_smoke` records. Check the selected item,
+   menu type, session IDs, screen text, individual checks and return to the
+   inventory. A legacy terminal tape should report a selected item and
+   `tape=False terminal=True` and fail at playback. A failed probe load,
+   missing log rows, or an interrupted run is inconclusive.
+
+The first three plays check normal startup, footer navigation and close,
+changes across all six groups, keyboard and controller hints, and readback
+after leaving the Pip-Boy. In the second play, a raw Enter followed about one
+frame later by the Accept menu event must open General without changing
+automatic looting. Outside the Pip-Boy, two consecutive calls to the MCM
+toggle less than 0.2 seconds apart must each flip the setting, restoring the
+original state. The probe measures the interval between calls. To rule out
+a delay in the second call, also verify that the two MCM log entries for
+`event=setting_changed id=EnableLootMan` between `world_toggle_1` and
+`world_rapid_mcm_toggle` are less than 200 ms apart.
+
+The fourth play deliberately postpones the
+`LTMN_ConfigReady` subscription until after one stick movement. The game
+must still show session zero at that point. The quest restores the subscription
+and waits for the movie's normal retry. Plays five and six test a mouse click,
+immediate exit and replay. Plays seven and eight use inventory filters to
+check scrolling in both directions, the wheel, R and Y, and category reset.
+The probe changes the first and last rows, cancels once, confirms, tries to
+edit during the reset, then checks the saved flags and mask. It edits another
+row and reopens the tape to verify that input resumed.
+
+Before opening the Pip-Boy for the first time, the quest allows five seconds
+for the first area scan to pick up nearby items. It then records the starting
+inventory and places two pencils and one purified water nearby.
+It starts the product's automatic looting timer twice and checks each
+delivery to the LootMan inventory. The ninth play checks the increase of two
+pencils on one row and one purified water on another. It filters by category
+and searches for a character in the pencil's name. It reopens the search,
+checks focus and both fixed buttons, types `enpitsu` to produce `えんぴつ`
+in Kana mode, submits from the erase row with Enter, and submits another
+query with controller X. It uses F2 for literal input and models a Japanese
+text edit by changing the field and dispatching `CHANGE`. The quest checks
+deletion, WASD, E and Space
+with their menu events, numbers and punctuation, switching from the stick
+to P, and cancelling the draft. It types `enpitsu` using key events alone,
+confirms that the pencils match and the water does not, then clears the
+search and checks that the water returns.
+
+When the empty input has focus, `TEXT_PROBE_READY` begins a four-second
+observation window before the simulated edits. `TEXT_PROBE_RESULT` reports
+the length and whether the text matched `えんぴつ` for `enpitsu` or
+`えんぴつこんにちはぽけっと` for `enpitsukonnichihapoketto` in Kana mode.
+It reports lost focus if the field is no longer selected.
+The quest clears the field and continues. The probe sends no characters
+during this interval. An empty result is expected in an unattended run and
+does not affect the checks.
+
+The focused editor's text alone cannot prove that the player can read it.
+For the three `SHOT` markers (`kana`, `kanji`, `undo`), capture the isolated
+game window during the 1.5 second pause. Check the header for `じらい`,
+`地雷`, then `じらい` again. Compare the `FORMAT` entries for the editor,
+the query display and the title if the text disappears. The six
+`history_display_*` checks cover these three states, a long query's tail,
+clearing the editor and cancelling back to the previous filter.
+
+The quest then selects the LootMan inventory and Junk, confirms a scrap
+operation, and checks the running and completion states beneath the item
+rows. The pencils are gone, lead and wood are added, and the water remains.
+Next it selects Move items, sets LootMan as the source, Player as the
+destination and Chems and food as the category. It checks the confirmation
+details before authorizing the move. All the purified water must reach the
+player while the lead and wood stay in LootMan's inventory. For both
+utilities, the progress bar must show a partially filled running state and
+five filled segments on completion. The same holotape session must return
+to Utilities after each operation.
+
+During capture, check that Cancel replaces Back and Reset category is hidden.
+In search, a native E followed by a fallback P in one frame must produce
+`ep`. The first physical D-pad Down after keyboard editing must move once
+even when its menu alias arrived earlier. After the real move, the test
+quest intercepts a second move request and sends a positive acknowledgment
+after the timeout. The movie must refuse it and stop showing progress.
+
+Require nine distinct positive session IDs, nine successful returns to the
+inventory, all 89 checks and a single PASS on a Japanese Windows host with
+Microsoft Japanese IME available. The three `history_kanji_*` cases cover
+`じらい` to `地雷` on Space, restoring the reading on the second Space, and
+finding purified water by `みず`. Without Japanese conversion the kanji
+and undo display checks also depend on unavailable functionality. Check
+the remaining 84 cases separately, including the subsequent utilities.
+To compare with the previous
+product, run the same overlay in a new disposable game for each build and
+keep both logs. A movie that closes after confirming Move items should
+fail the move checks even if it completes the transfer later in gameplay.
+A movie with just the character grid and basic alphanumeric
+input should pass the grid search but fail the focused input and romaji checks.
+A movie that still queues moves until the menu closes should pass the
+scrap checks and close during the move checks. The quest records those
+failures and verifies the return to the Pip-Boy inventory.
+A product that predates the history screen should still deliver the pickups but
+fail the recent-loot and in-tape scrap checks. Its accepted scrap request
+closes the holotape. An older paginated movie also fails the scroll and reset
+checks.
+
+The auxiliary movie loads relative to each host movie, so the same probe
+appears under both `Interface` and `Programs`. It reads visible text fields
+and sends synthetic events to the Stage or the focused input. For a click it
+temporarily aligns the movie with the cursor, dispatches the event and
+restores the transform before the next frame. The quest also drives menu
+direction and stick callbacks and calls the product's Papyrus key handlers.
+The suite sends no OS input. These checks cover event handling, settings
+and in-session persistence. Physical device routing, F4SE registration,
+character delivery from the OS, IME
+composition, rendered pixels and save/load persistence still need separate
+validation.

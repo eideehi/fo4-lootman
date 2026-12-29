@@ -1,4 +1,6 @@
 #include "papyrus_lootman_internal.h"
+#include "recent_loot.h"
+#include "japanese_search.h"
 
 using namespace std::literals;
 
@@ -52,6 +54,12 @@ namespace papyrus_lootman
 			&LootNearbyReferences, false, false);
 		vm->BindNativeMethod("LTMN2:LootMan"sv, "LootNearbyEnabledReferences"sv,
 			&LootNearbyEnabledReferences, false, false);
+		vm->BindNativeMethod("LTMN2:LootMan"sv, "GetRecentLootItems"sv,
+			&recent_loot::GetRecentLootItems, false, false);
+		vm->BindNativeMethod("LTMN2:LootMan"sv, "StartJapaneseSearch"sv,
+			&japanese_search::Start, false, false);
+		vm->BindNativeMethod("LTMN2:LootMan"sv, "PollJapaneseSearch"sv,
+			&japanese_search::Poll, false, false);
 		vm->BindNativeMethod("LTMN2:LootMan"sv, "ScrapInventoryItems"sv,
 			&ScrapInventoryItems, false, false);
 		vm->BindNativeMethod("LTMN2:LootMan"sv, "ScrapInventoryItemsWithResults"sv,
@@ -81,6 +89,7 @@ namespace papyrus_lootman
 
 	void OnPreLoadGame()
 	{
+		recent_loot::Reset();
 		ResetTransientState();
 	}
 }

@@ -624,7 +624,7 @@ namespace papyrus_lootman
 	}
 
 	bool TryGetInventoryEntrySafe(BGSInventoryList* inventoryList, std::uint32_t index,
-		TESForm*& outForm, BGSInventoryItem::Stack*& outFirstStack)
+		TESForm*& outForm, BGSInventoryItem::Stack*& outFirstStack, const BGSInventoryItem** outItem)
 	{
 #if defined(_MSC_VER)
 		__try
@@ -632,6 +632,10 @@ namespace papyrus_lootman
 			auto& item = inventoryList->data[index];
 			outForm = item.object;
 			outFirstStack = item.stackData.get();
+			if (outItem)
+			{
+				*outItem = &item;
+			}
 			return true;
 		}
 		__except (SehFilterRecoverable(GetExceptionCode()))
@@ -642,6 +646,10 @@ namespace papyrus_lootman
 		auto& item = inventoryList->data[index];
 		outForm = item.object;
 		outFirstStack = item.stackData.get();
+		if (outItem)
+		{
+			*outItem = &item;
+		}
 		return true;
 #endif
 	}

@@ -29,6 +29,7 @@ namespace log_settings
 	// instead of serializing every gate check on a global mutex.
 	std::atomic<std::int32_t> currentLogLevel = kDefaultLogLevel;
 	std::atomic<bool> runtimeProbeEnabled = false;
+	std::atomic<bool> japaneseSearchEnabled = true;
 
 	std::int32_t NormalizeLogLevel(const std::int32_t logLevel)
 	{
@@ -125,7 +126,12 @@ namespace log_settings
 			return;
 		}
 
-		// The two settings are independent. An absent or invalid log level must not disable a valid probe.
+		// Optional features are independent of the log level.
+		const auto japanese = src.find("japaneseSearch");
+		if (japanese != src.end() && japanese->is_boolean())
+		{
+			japaneseSearchEnabled.store(japanese->get<bool>(), std::memory_order_relaxed);
+		}
 		const auto diagnosticsIt = src.find("diagnostics");
 		if (diagnosticsIt != src.end() && diagnosticsIt->is_object())
 		{
@@ -252,6 +258,10 @@ namespace log_settings
 			src["log"] = nlohmann::json::object();
 		}
 		src["log"]["level"] = GetLogLevelName(logLevel);
+		if (!src.contains("japaneseSearch"))
+		{
+			src["japaneseSearch"] = true;
+		}
 		if (!src.contains("diagnostics") || !src["diagnostics"].is_object())
 		{
 			src["diagnostics"] = nlohmann::json::object();
@@ -290,6 +300,11 @@ namespace log_settings
 		const auto current = currentLogLevel.load(std::memory_order_relaxed);
 		return current != static_cast<std::int32_t>(spdlog::level::off) &&
 			normalized >= current;
+	}
+
+	bool IsJapaneseSearchEnabled()
+	{
+		return japaneseSearchEnabled.load(std::memory_order_relaxed);
 	}
 
 	bool IsRuntimeProbeEnabled()

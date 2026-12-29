@@ -11,8 +11,7 @@ the player inventory, or a nearby workshop depending on your settings.
   categories.
 - Optional delivery to the player inventory or workshop-linked workflows.
 - MCM pages for setup, looting filters, utilities, system actions, and hotkeys.
-- A craftable in-game config holotape that mirrors common MCM settings from a
-  terminal menu.
+- A craftable settings holotape with keyboard, mouse and gamepad controls.
 - In-game uninstall support for clean removal and broken-install recovery.
 
 This guide is for players. Build steps, release packaging, and contributor
@@ -27,7 +26,7 @@ Before installing, make sure your setup supports the mod's current packaged
 requirements:
 
 - Fallout 4 with the runtime option exposed by the installer: `1.11.240`.
-- MCM version 1.43 or later.
+- MCM 1.43 or later if you want to use the optional Mod Configuration Menu.
 - F4SE and a load order setup capable of loading native F4SE plugins.
 - Address Library for F4SE Plugins with support for Fallout 4 `1.11.240`
   (`version-1-11-240-0.bin`).
@@ -44,8 +43,8 @@ The current FOMOD installer presents the following groups in order:
 
 1. **About Compatibility** — a required acknowledgement of the 3.5.0 update
    compatibility notice. You cannot deselect it.
-2. **Select plugin language.** — choose exactly one of English or Japanese for
-   `LootMan.esp`.
+2. **Select the plugin and holotape language.** Choose English or Japanese for
+   `LootMan.esp` and the holotape menu.
 3. **MCM translation files** — required shared MCM text for supported Fallout 4
    language codes. German and Japanese include localized text; other
    non-English languages use English fallback text.
@@ -152,11 +151,16 @@ your in-game workshop build menu in settlements where you intend to use
 workshop-linked workflows.
 
 The workshop menu entry is stored as static ESP workshop menu records.
-MCM uninstall clears LootMan runtime state. It cannot remove those already-loaded
+In-game uninstall clears LootMan runtime state. It cannot remove those already-loaded
 static workshop menu records from an existing save after `LootMan.esp` has been
 loaded.
 
 ## How to Use LootMan
+
+For setup without MCM, play **LootMan Configuration** in the Pip-Boy.
+See [Config Holotape](#config-holotape) for controls and the menu layout.
+
+If you use MCM instead, follow these steps.
 
 1. Install LootMan with the normal product DLL.
 2. Load the game, open MCM, and go to `LootMan`.
@@ -349,128 +353,108 @@ page.
 Hotkey actions do nothing when LootMan is not installed, not initialized, or
 already uninstalled.
 
-### Config Holotape (In-Game Terminal)
+### Config Holotape
 
-LootMan ships an in-game config holotape named `LootMan Configuration`.
-Activating it opens a terminal that adjusts a subset of the MCM settings. The
-holotape and the MCM read and write the same settings, so a change made on one
-surface is reflected on the other and the two cannot drift apart.
+Play **LootMan Configuration** from the Pip-Boy. The holotape uses the language
+selected in the installer and works independently of MCM. Both interfaces
+change the same LootMan settings. Reopen the menu to see changes made elsewhere.
+The native log level applies across saves.
 
-You can obtain the holotape two ways:
+LootMan gives you a tape on installation. Existing tapes also open the new
+menu. If you need a replacement, craft one for free at a Chemistry Station
+under **Utility**.
 
-- It is added to your inventory automatically when LootMan installs. Saves that
-  already have LootMan installed also receive it once when you update to 3.1.0
-  or later,
-  so existing 3.0.x saves are covered. You do not get a duplicate: the grant is
-  skipped when you already hold one.
-- You can craft it for free at any Chemistry Station, under the Utility recipe
-  category. It needs no components and has no perk or other craft condition.
-
-The terminal's root menu, `LootMan Configuration`, has four pages.
-
-On the `General Settings`, `Object Looting Filters`, and `Log Level` pages, each
-item carries the current setting in square brackets after the item text, so you
-can read a setting's state without changing it. Toggles and numeric items append
-the value itself, for example `Toggle deliver to player [On]`,
-`Toggle pickup sound [Off]`, and `Looting range + [12.5]`, while the `Log Level`
-page marks the level in effect with `[*]`. The root menu and the
-`Utilities & System` page have no values to show, so their items stay plain
-text.
-
-The item text comes from the plugin language you chose in the installer, while
-`On` and `Off` follow the game's own language setting. These match on a normal
-install; on a mismatched setup, for example the English plugin with the game set
-to Japanese, the two halves of a label can appear in different languages.
-
-Each label shows the value the setting had when the page was drawn. Changing a
-setting from the holotape always draws the page again, so the value you just
-changed updates immediately. If you change a setting from the MCM while the
-terminal is already sitting on a page, that page keeps showing the value it was
-drawn with: back out to the root menu and open the page again, or close and
-reopen the holotape, to see the current value.
-
-**General Settings**
-
-| Terminal item | Effect |
+| Menu | Available options |
 | --- | --- |
-| `Toggle LootMan` | Toggles `Enable LootMan`. |
-| `Toggle system messages` | Toggles `Display System Message`. |
-| `Toggle pickup sound` | Toggles `Play Pickup Sound`. |
-| `Toggle container animation` | Toggles `Play Container Animation`. |
-| `Toggle carry weight limit` | Toggles `Enable Carry Weight Limit`. |
-| `Toggle deliver to player` | Toggles `Loot Is Deliver To Player`. |
-| `Toggle pickup messages` | Toggles `Display Pickup Messages`. |
-| `Toggle looting in settlement` | Toggles `Enable Looting In Settlements`. |
-| `Toggle auto workshop link` | Toggles `Automatically Link / Unlink To Workshop`. |
-| `Toggle unlock containers` | Toggles `Unlock Locked Container`. |
-| `Looting range +` | Raises `Looting Range` by 0.5 (meters), clamped to 1.0 – 256.0. |
-| `Looting range -` | Lowers `Looting Range` by 0.5 (meters), clamped to 1.0 – 256.0. |
-| `Carry weight +` | Raises `Carry Weight` by 100 (pounds), clamped to 100 – 10000. |
-| `Carry weight -` | Lowers `Carry Weight` by 100 (pounds), clamped to 100 – 10000. |
+| General | Automatic looting, messages, sound, container animation and log level |
+| Looting | Search radius, interval, delivery, weight, locks, settlement behavior and processing limits |
+| Loot filters | World objects, inventory items and filters for individual item types |
+| Utilities | Move or scrap items by inventory and category |
+| Hotkeys | Bind the five actions listed above for this save |
+| System | View recently collected items, check status, force installation or uninstall |
 
-The `Looting range +` / `Looting range -` and `Carry weight +` / `Carry weight -`
-items step the same `Looting Range` and `Carry Weight` values as the MCM
-`General Settings` sliders. Select an item repeatedly to move the value in steps.
-Because each pair drives a single setting, both items in a pair show the same
-bracketed value: `Looting range + [12.5]` and `Looting range - [12.5]`,
-`Carry weight + [300]` and `Carry weight - [300]`.
+Use the arrow keys, left stick or D-pad to move and adjust values. Select a
+group with Enter, A or a click. Long lists scroll as you move past the top
+or bottom row. The mouse wheel scrolls one row at a time and Page Up or
+Page Down moves up to six rows. The wheel no longer changes values.
+Tab or B goes back one level and closes the tape at the top level.
+Changes apply as you make them. If a write times out, the menu pauses further
+changes. Close and reopen the tape to check the saved values before continuing.
 
-**Object Looting Filters**
+Press **R** on the keyboard or **Y** on the controller to restore the
+selected setting to its default. During hotkey capture these buttons can
+still be assigned. To restore a whole category, click **Reset category** or
+move down past the last row to **Back**, then move left. The confirmation
+shows how many settings will change, including those outside the visible
+list. Other categories keep their settings. Resetting Hotkeys clears the
+holotape bindings. Resetting General also restores the shared log level to
+Info. If a reset stops partway through, reopen the tape to check which
+settings were saved.
 
-Twelve toggles enable or disable looting per world object type, the same set as
-the Object Filter on the MCM Looting page:
+Drag a slider or hold left or right to accelerate. Hold Shift or LB for ten
+steps at a time, or Ctrl or RB for a hundred. For example, at the default
+0.5 meter step, Shift and Right add 5 meters.
 
-- `Toggle activators (ACTI)`
-- `Toggle aid (ALCH)`
-- `Toggle ammo (AMMO)`
-- `Toggle armor (ARMO)`
-- `Toggle books (BOOK)`
-- `Toggle containers (CONT)`
-- `Toggle flora (FLOR)`
-- `Toggle ingredients (INGR)`
-- `Toggle keys (KEYM)`
-- `Toggle misc (MISC)`
-- `Toggle corpses (NPC_)`
-- `Toggle weapons (WEAP)`
+Select a hotkey and release the button that opened the prompt. Press the
+desired key, combination such as Shift+P, or gamepad button. To bind a
+modifier by itself, press and release it alone. In gameplay, tap that
+modifier for at most 0.45 seconds to trigger the action.
+Esc or B cancels capture. Outside capture, use Clear, Delete or X to remove
+the binding. Holotape bindings start empty and are saved separately from
+MCM bindings. Assign each action in just one menu. If both menus trigger
+the same action within 0.2 seconds, LootMan can treat them as a single press.
 
-Each toggle shows its own state in brackets, for example
-`Toggle containers (CONT) [On]`.
+Move, scrap, force install and uninstall open a confirmation screen with
+Cancel selected. Review the inventory and category before confirming.
+Moving and scrapping keep the holotape open. The bar animates while the
+operation runs and fills when it finishes. Scrapping destroys the original
+items. If the menu says the action did not respond, a late acknowledgment
+cannot start it. **Result unknown** means the menu authorized the operation
+but received no result. Check your items before trying again.
+For force install and uninstall, exit the Pip-Boy or terminal after
+confirming to let the action finish. Follow [Uninstalling](#uninstalling) before removing the mod
+files.
 
-**Log Level**
+#### Recently collected items
 
-Seven options set the native DLL log level, writing the same value as the MCM
-`Native Log Level` dropdown and `Data/F4SE/Plugins/LootMan/config.json`:
-`Trace`, `Debug`, `Info`, `Warn`, `Error`, `Critical`, `Off`.
+Open **System → Recently collected items** to see up to 100 different item
+entries picked up by LootMan since loading, newest first. Pickups of the same
+game form (Form ID) with the same displayed name add to one total and move
+that entry to the top. When the list drops an older entry, the next pickup
+of that item starts a new total with the quantity picked up. The list excludes
+deliveries, manual transfers and asynchronous activations whose contents
+LootMan cannot identify.
 
-Exactly one option is marked with `[*]`, the level currently in effect, for
-example `Info [*]`; the other six show their plain text. Selecting a different
-level moves the mark.
+Use left or right on **Category** to narrow the list. Open **Search by name**
+and start typing part of a name in the field at the top. The count updates as
+you type. Press **Backspace** to erase a character or **Delete** to clear the
+field. **Show results** and **Cancel** stay at the bottom as you scroll.
 
-**Utilities & System**
+| Action | Keyboard | Gamepad |
+| --- | --- | --- |
+| Apply the search from any row | Enter | X |
+| Cancel and keep the previous results | Tab or Esc | B |
+| Choose a letter or activate the selected control | Shift+Enter | A |
+| Switch between Kana and ABC | F2 | Left or right on Input mode |
+| Convert trailing hiragana to kanji or restore the original reading when available | Space | Use the character grid |
 
-| Terminal item | Effect |
-| --- | --- |
-| `Install LootMan` | Runs the install action, the same as `System -> Force Install` in the MCM. |
-| `Uninstall LootMan` | Runs the in-game uninstall action, the same as `System -> Uninstall` in the MCM. |
+Japanese starts in **Kana** mode and English starts in **ABC** mode. With
+your Windows IME off, type `enpitsu` in Kana mode to enter `えんぴつ`. This
+also matches `エンピツ`. Use ABC mode to enter Latin letters literally.
 
-Both actions are guarded by install state. `Uninstall LootMan` follows the same
-in-game uninstall flow described in the `System` section above and under
-`Uninstalling` below: it clears LootMan runtime state and attempts to return
-held items to the player. Make a cleanup save afterward as described there.
+In the Japanese interface, opening the search field also asks the local
+Microsoft Japanese IME for readings. For example, `じらい` can find
+`対人地雷` without conversion. When the Space hint appears in Kana mode,
+type `jirai` and press **Space** for the first conversion (usually `地雷`).
+Press **Space** again before editing to return to `じらい`, or **Enter** to
+search. A third **Space** inserts a literal space. ABC mode always inserts
+spaces directly. Readings and conversions depend
+on the installed dictionary and can be inaccurate for proper names.
 
-When you change a setting from the holotape, LootMan shows a confirmation line in
-the format `[LootMan] <label>: <value>` (for example, `[LootMan] Play Pickup
-Sound: On`). The line appears while the terminal is open and reuses the same
-localized setting names as the MCM. `Toggle LootMan` is the one exception: like
-the `Toggle Enable LootMan` hotkey, it shows the enable or disable message
-instead. Selecting a toggle keeps you on the same page, so you can flip several
-settings in a row without backing out.
-
-The holotape exposes only a subset of the MCM. It does not include the
-`Looting Interval` and `Native Looting Budget` controls, `Pause Looting In
-Workshop Mode` (MCM-only, with no holotape item), the Inventory Filter, the
-Advanced Filter subtypes, the Move Items / Scrap Items utilities, or the
-Hotkeys. Use the MCM pages above for those settings.
+If the service is unavailable, literal and kana searches still work.
+Select kanji directly from the grid using the mouse, keyboard or gamepad.
+The grid offers characters from the displayed names. It always uses the
+original spelling, even when a reading matches.
 
 ## Behavior Reference
 
@@ -644,6 +628,7 @@ Current schema:
 
 ```json
 {
+    "japaneseSearch": true,
     "log": {
         "level": "info"
     },
@@ -652,6 +637,10 @@ Current schema:
     }
 }
 ```
+
+Set `japaneseSearch` to `false` and restart Fallout 4 to skip all Microsoft
+IME calls. Existing configurations without this key default to `true`.
+This only affects reading lookup and Space conversion in Japanese search.
 
 Accepted `log.level` values:
 
@@ -930,14 +919,16 @@ Fallout 4.
 
 ## Uninstalling
 
-Use `MCM -> System -> Uninstall` before removing the mod. LootMan detaches
+Use **System → Uninstall** on the holotape or in MCM before removing the mod. LootMan detaches
 supply links to its dedicated workshop location and attempts to return both
 inventories. With the native plugin loaded, wait for the completion message.
-If MCM warns that the plugin is missing, no message will appear. Check the
-uninstall status in MCM and verify that you received your items before
-deleting the mod files.
+If the holotape or MCM reports a missing native plugin, no completion
+message will appear. Exit the Pip-Boy or terminal and verify that your
+items returned before deleting the mod files. If you use MCM, also check
+the uninstall status there. Once LootMan stops, it can no longer answer
+the holotape. A silent tape alone does not confirm a successful uninstall.
 
-MCM uninstall cannot remove static ESP workshop menu records that are already
+In-game uninstall cannot remove static ESP workshop menu records that are already
 loaded into an existing save. After uninstalling, make a cleanup save before
 removing files. If you hard-remove `LootMan.esp` or its assets from a save that
 still references those static records, another workshop-menu mod may still warn

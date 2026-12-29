@@ -49,10 +49,11 @@ describe("FOMOD release policy", () => {
 		expect(moduleConfig).not.toContain("install_debug");
 	});
 
-	it("keeps installer language choices scoped to ESP resources while MCM translations are shared", () => {
+	it("always installs the shared holotape and selects its language through the ESP", () => {
 		const languageGroup = getGroupByFlag(moduleConfig, "language_en");
 
-		expect(moduleConfig).toContain('<folder source="files/resources/common" destination="."/>');
+		const required = moduleConfig.match(/<requiredInstallFiles>([\s\S]*?)<\/requiredInstallFiles>/)?.[1];
+		expect(required).toContain('<folder source="files/resources/common" destination="."/>');
 		expect(languageGroup).toContain('type="SelectExactlyOne"');
 		const languages = getPluginBlocks(languageGroup);
 		expect(languages).toHaveLength(2);
@@ -62,6 +63,7 @@ describe("FOMOD release policy", () => {
 			expect(getFolderSources(plugin!)).toEqual([`files/resources/${code}`]);
 			const description = plugin!.match(/<description>([\s\S]*?)<\/description>/)?.[1] ?? "";
 			expect(description).toContain("LootMan.esp");
+			expect(description).toContain(code === "ja" ? "設定用ホロテープ" : "configuration holotape");
 			if (code === "ja") {
 				expect(description).toMatch(/[^\x00-\x7F]/);
 			}

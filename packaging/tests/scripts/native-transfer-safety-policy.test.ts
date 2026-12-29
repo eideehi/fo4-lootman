@@ -325,7 +325,7 @@ describe("native transfer safety policy", () => {
 
 		const looting = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_nearby_looting.cpp"));
 		expect(
-			looting.match(/deferred \? TryLootDeferredActivationAmmoReference\(ref, dest, player, playPickupSound, &capacity\) : TryLootWorldReference\(/g),
+			looting.match(/deferred \? TryLootDeferredActivationAmmoReference\(ref, dest, player, playPickupSound, &capacity, historyEpoch\) : TryLootWorldReference\(ref, dest, player, playPickupSound, &capacity, historyEpoch\)/g),
 		).toHaveLength(2);
 	});
 

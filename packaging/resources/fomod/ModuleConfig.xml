@@ -31,10 +31,10 @@
         <installStep name="Choose Option">
             <optionalFileGroups order="Explicit">
 
-                <group name="Select plugin language." type="SelectExactlyOne">
+                <group name="Select the plugin and holotape language." type="SelectExactlyOne">
                     <plugins order="Explicit">
                         <plugin name="English">
-                            <description>Installs the English LootMan.esp.</description>
+                            <description>Installs the English LootMan.esp. The configuration holotape uses the same language.</description>
                             <files>
                                 <folder source="files/resources/en" destination="."/>
                             </files>
@@ -47,7 +47,7 @@
                         </plugin>
 
                         <plugin name="Japanese">
-                            <description>日本語版の LootMan.esp をインストールします。</description>
+                            <description>日本語版の LootMan.esp をインストールします。設定用ホロテープも日本語で表示されます。</description>
                             <files>
                                 <folder source="files/resources/ja"  destination="."/>
                             </files>

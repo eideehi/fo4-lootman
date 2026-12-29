@@ -25,6 +25,8 @@ describe("undeploy", () => {
 		fs.mkdirsSync(path.join(dataDir, "LootMan"));
 		fs.outputFileSync(path.join(dataDir, "F4SE", "Plugins", "lootman.dll"), "dll");
 		fs.outputFileSync(path.join(dataDir, "F4SE", "Plugins", "lootman.ini"), "ini");
+		fs.outputFileSync(path.join(dataDir, "Programs", "LootManConfig.swf"), "lootman program");
+		fs.outputFileSync(path.join(dataDir, "Programs", "OtherMod.swf"), "other program");
 		fs.outputFileSync(path.join(dataDir, "Scripts", "LTMN", "Nested", "A.pex"), "pex");
 		for (const lang of translationLanguageCodes) {
 			fs.outputFileSync(path.join(dataDir, "Interface", "Translations", `LootMan_${lang}.txt`), lang);
@@ -35,6 +37,7 @@ describe("undeploy", () => {
 		expect(result.removed).toContain("LootMan");
 		expect(result.removed).toContain("F4SE/Plugins/lootman.dll");
 		expect(result.removed).toContain("F4SE/Plugins/lootman.ini");
+		expect(result.removed).toContain("Programs/LootManConfig.swf");
 		expect(result.removed).toContain("Scripts/LTMN");
 		expect(result.skipped).toContain("Scripts/LTMN/**/*.pex");
 		for (const lang of translationLanguageCodes) {
@@ -44,6 +47,8 @@ describe("undeploy", () => {
 		expect(fs.existsSync(path.join(dataDir, "LootMan"))).toBe(false);
 		expect(fs.existsSync(path.join(dataDir, "F4SE", "Plugins", "lootman.dll"))).toBe(false);
 		expect(fs.existsSync(path.join(dataDir, "F4SE", "Plugins", "lootman.ini"))).toBe(false);
+		expect(fs.existsSync(path.join(dataDir, "Programs", "LootManConfig.swf"))).toBe(false);
+		expect(fs.readFileSync(path.join(dataDir, "Programs", "OtherMod.swf"), "utf8")).toBe("other program");
 		expect(fs.existsSync(path.join(dataDir, "Scripts", "LTMN", "Nested", "A.pex"))).toBe(false);
 	});
 

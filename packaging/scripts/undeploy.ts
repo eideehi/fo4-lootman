@@ -11,6 +11,7 @@ const targets = [
 	"Meshes/SetDressing/SteamerTrunk/LootManTrunkClean.nif",
 	"Meshes/SetDressing/SteamerTrunk/LootManTrunkDirty.nif",
 	...translationLanguageCodes.map((lang) => `Interface/Translations/LootMan_${lang}.txt`),
+	"Programs/LootManConfig.swf",
 	"LootMan.esp",
 	"F4SE/Plugins/lootman.dll",
 	"F4SE/Plugins/lootman.ini",

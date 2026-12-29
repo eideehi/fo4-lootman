@@ -111,6 +111,206 @@ Function SetLogLevel(int value) global
 EndFunction
 
 ; ---------------------------------------------------------------------------
+; Holotape movie settings
+; ---------------------------------------------------------------------------
+
+; Order is the movie's wire format. It follows config.json with the MCM-only
+; uninstall confirmation omitted. The movie keeps its own confirmation state.
+string[] Function HolotapeSettingNames() global
+    string[] names = new string[64]
+    names[0] = "EnableLootMan"
+    names[1] = "DisplaySystemMessage"
+    names[2] = "LogLevel"
+    names[3] = "PlayPickupSound"
+    names[4] = "PlayContainerAnimation"
+    names[5] = "LootingRange"
+    names[6] = "CarryWeight"
+    names[7] = "EnableCarryWeightLimit"
+    names[8] = "LootIsDeliverToPlayer"
+    names[9] = "DisplayPickupMessage"
+    names[10] = "EnableLootingInSettlement"
+    names[11] = "AutomaticallyLinkAndUnlinkToWorkshop"
+    names[12] = "PauseLootingInWorkshopMode"
+    names[13] = "UnlockLockedContainer"
+    names[14] = "WorkerInvokeInterval"
+    names[15] = "UseLootingTimeBudget"
+    names[16] = "LootingTimeBudgetMs"
+    names[17] = "MaxLootableObjectsPerPass"
+    names[18] = "MaxContainersPerPass"
+    names[19] = "MaxActorsPerPass"
+    names[20] = "MaxActivationRefsPerPass"
+    names[21] = "EnableObjectLootingOfACTI"
+    names[22] = "EnableObjectLootingOfALCH"
+    names[23] = "EnableObjectLootingOfAMMO"
+    names[24] = "EnableObjectLootingOfARMO"
+    names[25] = "EnableObjectLootingOfBOOK"
+    names[26] = "EnableObjectLootingOfCONT"
+    names[27] = "EnableObjectLootingOfFLOR"
+    names[28] = "EnableObjectLootingOfINGR"
+    names[29] = "EnableObjectLootingOfKEYM"
+    names[30] = "EnableObjectLootingOfMISC"
+    names[31] = "EnableObjectLootingOfNPC_"
+    names[32] = "EnableObjectLootingOfWEAP"
+    names[33] = "EnableInventoryLootingOfALCH"
+    names[34] = "EnableInventoryLootingOfAMMO"
+    names[35] = "EnableInventoryLootingOfARMO"
+    names[36] = "EnableInventoryLootingOfBOOK"
+    names[37] = "EnableInventoryLootingOfINGR"
+    names[38] = "EnableInventoryLootingOfKEYM"
+    names[39] = "EnableInventoryLootingOfMISC"
+    names[40] = "EnableInventoryLootingOfWEAP"
+    names[41] = "LootingLegendaryOnly"
+    names[42] = "AlwaysLootingExplosives"
+    names[43] = "AlwaysLootingClothing"
+    names[44] = "EnableALCHItemAlcohol"
+    names[45] = "EnableALCHItemChemistry"
+    names[46] = "EnableALCHItemFood"
+    names[47] = "EnableALCHItemNukaCola"
+    names[48] = "EnableALCHItemStimpak"
+    names[49] = "EnableALCHItemSyringerAmmo"
+    names[50] = "EnableALCHItemWater"
+    names[51] = "EnableALCHItemOther"
+    names[52] = "EnableBOOKItemPerkMagazine"
+    names[53] = "EnableBOOKItemOther"
+    names[54] = "EnableMISCItemBobblehead"
+    names[55] = "EnableMISCItemOther"
+    names[56] = "EnableWEAPItemGrenade"
+    names[57] = "EnableWEAPItemMine"
+    names[58] = "EnableWEAPItemOther"
+    names[59] = "MoveItemsFrom"
+    names[60] = "MoveItemsTo"
+    names[61] = "MoveItemsType"
+    names[62] = "ScrapItemsFrom"
+    names[63] = "ScrapItemsType"
+    Return names
+EndFunction
+
+Var Function ReadHolotapeSetting(LTMN2:Properties properties, LTMN2:MCM mcmQuest, string id) global
+    If (id == "LogLevel")
+        If (F4SE.GetPluginVersion("lootman") >= 0)
+            Return LTMN2:LootMan.GetLogLevel()
+        EndIf
+        Return mcmQuest.LogLevel
+    ElseIf (id == "LootingRange" || id == "WorkerInvokeInterval" || id == "LootingTimeBudgetMs")
+        Return ReadFloat(properties, id)
+    ElseIf (id == "CarryWeight" || id == "MaxLootableObjectsPerPass" || id == "MaxContainersPerPass" || id == "MaxActorsPerPass" || id == "MaxActivationRefsPerPass")
+        Return ReadInt(properties, id)
+    ElseIf (id == "MoveItemsFrom")
+        Return mcmQuest.MoveItemsFrom
+    ElseIf (id == "MoveItemsTo")
+        Return mcmQuest.MoveItemsTo
+    ElseIf (id == "MoveItemsType")
+        Return mcmQuest.MoveItemsType
+    ElseIf (id == "ScrapItemsFrom")
+        Return mcmQuest.ScrapItemsFrom
+    ElseIf (id == "ScrapItemsType")
+        Return mcmQuest.ScrapItemsType
+    EndIf
+    Return ReadBool(properties, id)
+EndFunction
+
+; Only IDs from HolotapeSettingNames enter here. The packed subtype bools are
+; written absolutely so a repeated movie request cannot invert a setting.
+bool Function WriteHolotapeSetting(LTMN2:Properties properties, LTMN2:MCM mcmQuest, string id, float value) global
+    If (id == "LogLevel")
+        If (!(value >= 0.0 && value <= 6.0) || value != value as int)
+            Return false
+        EndIf
+        If (mcmQuest.LogLevel == value as int && LTMN2:LootMan.GetLogLevel() == value as int)
+            Return true
+        EndIf
+        mcmQuest.LogLevel = value as int
+    ElseIf (id == "MoveItemsFrom" || id == "MoveItemsTo" || id == "MoveItemsType" || id == "ScrapItemsFrom" || id == "ScrapItemsType")
+        Return WriteHolotapeUtility(mcmQuest, id, value)
+    ElseIf (id == "LootingRange" || id == "WorkerInvokeInterval" || id == "LootingTimeBudgetMs")
+        If (!IsHolotapeSliderValue(id, value))
+            Return false
+        EndIf
+        If (ReadFloat(properties, id) == value)
+            Return true
+        EndIf
+        WriteFloat(properties, id, value)
+    ElseIf (id == "CarryWeight" || id == "MaxLootableObjectsPerPass" || id == "MaxContainersPerPass" || id == "MaxActorsPerPass" || id == "MaxActivationRefsPerPass")
+        If (!IsHolotapeSliderValue(id, value) || value != value as int)
+            Return false
+        EndIf
+        If (ReadInt(properties, id) == value as int)
+            Return true
+        EndIf
+        WriteInt(properties, id, value as int)
+    Else
+        If (value != 0.0 && value != 1.0)
+            Return false
+        EndIf
+        bool enabled = value == 1.0
+        If (ReadBool(properties, id) == enabled)
+            Return true
+        EndIf
+        If (!WriteSettableBool(properties, id, enabled))
+            WritePackedBool(properties, id, enabled)
+        EndIf
+    EndIf
+
+    mcmQuest.ApplySettingSideEffects(id)
+    Return true
+EndFunction
+
+bool Function WriteHolotapeUtility(LTMN2:MCM mcmQuest, string id, float value) global
+    int maximum = 2
+    If (id == "MoveItemsType")
+        maximum = 8
+    ElseIf (id == "ScrapItemsType")
+        maximum = 3
+    EndIf
+    If (mcmQuest.IsBusyUtility || !(value >= 0.0 && value <= maximum) || value != value as int)
+        Return false
+    EndIf
+
+    int selection = value as int
+    If (id == "MoveItemsFrom")
+        mcmQuest.MoveItemsFrom = selection
+    ElseIf (id == "MoveItemsTo")
+        mcmQuest.MoveItemsTo = selection
+    ElseIf (id == "MoveItemsType")
+        mcmQuest.MoveItemsType = selection
+    ElseIf (id == "ScrapItemsFrom")
+        mcmQuest.ScrapItemsFrom = selection
+    ElseIf (id == "ScrapItemsType")
+        mcmQuest.ScrapItemsType = selection
+    EndIf
+    Return true
+EndFunction
+
+bool Function IsHolotapeSliderValue(string id, float value) global
+    If (id == "LootingRange")
+        Return IsHolotapeStep(value, 1.0, 256.0, 0.5)
+    ElseIf (id == "CarryWeight")
+        Return IsHolotapeStep(value, 100.0, 10000.0, 100.0)
+    ElseIf (id == "WorkerInvokeInterval")
+        Return IsHolotapeStep(value, 0.1, 10.0, 0.1)
+    ElseIf (id == "LootingTimeBudgetMs")
+        Return IsHolotapeStep(value, 0.5, 30.0, 0.5)
+    ElseIf (id == "MaxLootableObjectsPerPass")
+        Return IsHolotapeStep(value, 1.0, 256.0, 1.0)
+    ElseIf (id == "MaxContainersPerPass" || id == "MaxActorsPerPass")
+        Return IsHolotapeStep(value, 0.0, 64.0, 1.0)
+    ElseIf (id == "MaxActivationRefsPerPass")
+        Return IsHolotapeStep(value, 0.0, 128.0, 1.0)
+    EndIf
+    Return false
+EndFunction
+
+bool Function IsHolotapeStep(float value, float minimum, float maximum, float step) global
+    If (!(value >= minimum && value <= maximum))
+        Return false
+    EndIf
+    int steps = ((value - minimum) / step + 0.5) as int
+    float expected = minimum + steps * step
+    ; 0.1 steps arrive as single-precision floats after crossing Scaleform.
+    Return value >= expected - 0.00001 && value <= expected + 0.00001
+EndFunction
+
+; ---------------------------------------------------------------------------
 ; Internal dispatch
 ; ---------------------------------------------------------------------------
 

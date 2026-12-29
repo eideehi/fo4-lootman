@@ -60,7 +60,7 @@ describe("looting trigger policy", () => {
 			params: [],
 		});
 
-		const executeLooting = extractPapyrusFunction(mcmScript, "ExecuteLooting");
+		const executeLooting = extractPapyrusFunction(mcmScript, "ExecuteLootingInternal");
 		expect(executeLooting).toContain("properties.IsNotInstalled || properties.IsNotInitialized || properties.IsUninstalled");
 		expect(executeLooting).toMatch(/system\.Looting\(true\)[\s\S]*system\.DeliverLootManInventory\(\)/);
 
@@ -124,7 +124,7 @@ describe("looting trigger policy", () => {
 			valueOptions: { allowModifierKeys: true },
 		});
 
-		const dumpNearbyObjectDiagnostics = extractPapyrusFunction(mcmScript, "DumpNearbyObjectDiagnostics");
+		const dumpNearbyObjectDiagnostics = extractPapyrusFunction(mcmScript, "DumpNearbyObjectDiagnosticsInternal");
 		expect(dumpNearbyObjectDiagnostics).toContain(
 			"properties.IsNotInstalled || properties.IsNotInitialized || properties.IsUninstalled",
 		);
@@ -175,10 +175,10 @@ describe("looting trigger policy", () => {
 
 	it("rejects invalid MCM utility item types and guards missing current locations", () => {
 		const moveItemsInternal = extractPapyrusFunction(mcmScript, "MoveItemsInternal");
-		expect(moveItemsInternal).toContain("MoveItemsType < MOVE_ITEM_ALL || MoveItemsType > MOVE_ITEM_KEY");
+		expect(moveItemsInternal).toContain("itemType < MOVE_ITEM_ALL || itemType > MOVE_ITEM_KEY");
 
 		const scrapItemsInternal = extractPapyrusFunction(mcmScript, "ScrapItemsInternal");
-		expect(scrapItemsInternal).toContain("ScrapItemsType < SCRAP_ITEM_ALL || ScrapItemsType > SCRAP_ITEM_JUNK");
+		expect(scrapItemsInternal).toContain("itemType < SCRAP_ITEM_ALL || itemType > SCRAP_ITEM_JUNK");
 
 		const settingChange = extractPapyrusFunction(mcmScript, "ApplySettingSideEffects");
 		const branchStart = settingChange.indexOf('ElseIf (id == "EnableLootingInSettlement")');

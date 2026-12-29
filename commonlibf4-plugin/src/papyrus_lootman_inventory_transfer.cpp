@@ -11,6 +11,7 @@
 
 #include "injection_data.h"
 #include "properties.h"
+#include "recent_loot.h"
 
 namespace papyrus_lootman
 {
@@ -597,6 +598,7 @@ namespace papyrus_lootman
 		TESObjectREFR* src,
 		TESObjectREFR* dest,
 		std::uint32_t itemType,
+		std::uint64_t historyEpoch,
 		const PropertiesSnapshot* props,
 		LootCapacityContext* capacity,
 		LootPassBudget* passBudget,
@@ -674,7 +676,8 @@ namespace papyrus_lootman
 
 				TESForm* entryForm = nullptr;
 				BGSInventoryItem::Stack* firstStack = nullptr;
-				if (!TryGetInventoryEntrySafe(inventoryList, itemIndex, entryForm, firstStack) || !entryForm)
+				const BGSInventoryItem* item = nullptr;
+				if (!TryGetInventoryEntrySafe(inventoryList, itemIndex, entryForm, firstStack, &item) || !entryForm)
 				{
 					continue;
 				}
@@ -778,9 +781,7 @@ namespace papyrus_lootman
 						unitWeight,
 						std::move(preservedExtra),
 						stackInfo,
-						notifyMovedItems ?
-							GetInventoryItemDisplayNameSafe(inventoryList->data[itemIndex], form, currentStackIndex) :
-							std::string{}
+						GetInventoryItemDisplayNameSafe(*item, form, currentStackIndex)
 					});
 				}
 
@@ -947,6 +948,11 @@ namespace papyrus_lootman
 						notificationInfo,
 						&matchCache);
 				}
+				if (observedSourceReduction || observedDestIncrease)
+				{
+					recent_loot::Record(historyEpoch, request.object, request.itemName,
+						std::min(observedMovedCount, movedCount));
+				}
 			}
 			else
 			{
@@ -971,7 +977,7 @@ namespace papyrus_lootman
 	std::int32_t TransferLootableInventoryItems(
 		std::monostate, TESObjectREFR* src, TESObjectREFR* dest, std::uint32_t itemType)
 	{
-		return TransferLootableInventoryItemsImpl(src, dest, itemType);
+		return TransferLootableInventoryItemsImpl(src, dest, itemType, recent_loot::CurrentEpoch());
 	}
 
 	std::int32_t TransferInventoryItems(
