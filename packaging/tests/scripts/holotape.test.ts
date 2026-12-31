@@ -172,6 +172,19 @@ describe("holotape configuration", () => {
 		}
 	});
 
+	it("corrects late slider modifiers from either input path without shrinking a completed tap", () => {
+		const raw = movie.split("function updateRawModifiers(")[1].split("function onKey(")[0];
+		const physical = movie.split("function physicalButton(")[1].split("function ProcessUserEvent(")[0];
+		const correct = movie.split("function correctFirstStep(")[1].split("function adjust(")[0];
+		// Raw arrow keys carry modifier flags even if no modifier event arrived.
+		expect(raw).toMatch(/rawModifierKeys\[vk\] = pressed;\s*}\s*(?:\/\/[^\n]+\s*)?correctFirstStep\(\);/);
+		expect(physical).toContain("if (pressed) correctFirstStep();");
+		expect(correct).toContain("getTimer() - firstStepAt > 110");
+		expect(correct).toContain("if (fine && !usingPad() && directionHeld == 0) return;");
+		expect(correct).toContain("if (fine) firstStepDirection = 0;");
+		expect(movie).toContain("firstStepDirection = fineHeld() ? 0 : direction;");
+	});
+
 	it("ships all 69 reset defaults in both languages", () => {
 		const disabledSwitches = new Set([
 			"EnableCarryWeightLimit", "LootIsDeliverToPlayer", "DisplayPickupMessage",
@@ -201,6 +214,26 @@ describe("holotape configuration", () => {
 				}
 			}
 		}
+	});
+
+	it("offers every canonical item rule once in both languages and authorizes writes in the active movie", () => {
+		const loader = fs.readFileSync("commonlibf4-plugin/src/injection_data.cpp", "utf8");
+		const table = loader.split("const DataInfo info_list[] = {")[1].split("};")[0];
+		const paths = [...table.matchAll(/\{"([^"]+)"/g)].map(([, name]) => name)
+			.filter(name => name !== "/book-type/park-magazine");
+		paths.push("/notify/category", "/notify/legendary-equipment");
+		expect(paths).toHaveLength(22);
+		for (const lang of ["en", "ja"] as const) {
+			const filters = catalog(lang).groups[2].entries as Group[];
+			const rules = filters.find(group => group.entries.some(row => row.type === "rulePath"))!;
+			expect(rules.entries.map(row => row.path).sort()).toEqual(paths.sort());
+		}
+		expect(system).toContain('RegisterForExternalEvent("LTMN_ConfigRules", "HolotapeRules")');
+		expect(system).toContain('UnregisterForExternalEvent("LTMN_ConfigRules")');
+		const handler = system.split("Function HolotapeRules(")[1].split("EndFunction")[0];
+		expect(handler).toMatch(/ltAuthorizeRule[\s\S]*Return[\s\S]*SetItemRule[\s\S]*GetItemRulePage/);
+		expect(movie).toContain("index != rules.pending");
+		expect(movie).toContain("request != rules.request");
 	});
 
 	for (const lang of ["en", "ja"] as const) {

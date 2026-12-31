@@ -1,3 +1,4 @@
+#include "holotape_rules.h"
 #include "injection_data.h"
 #include "utility.h"
 
@@ -74,6 +75,7 @@ namespace injection_data
 		std::shared_lock<std::shared_mutex> guard(resolvedDataMutex);
 		return resolvedData;
 	}
+	std::filesystem::path holotapeFile;
 	std::uint32_t notifyCategoryMask = 0;
 	bool notifyLegendaryEquipment = false;
 	// True when some sources fail to load/parse, while still allowing best-effort operation.
@@ -522,6 +524,7 @@ namespace injection_data
 		REX::W32::GetModuleFileNameW(nullptr, modulePath, REX::W32::MAX_PATH);
 		std::filesystem::path dir = std::filesystem::path(modulePath).parent_path() / "DATA" / "LootMan";
 
+		holotapeFile = dir / "Holotape" / "rules.json";
 		std::error_code existsEc;
 		if (!std::filesystem::exists(dir, existsEc) || existsEc)
 		{
@@ -700,9 +703,41 @@ namespace injection_data
 		return true;
 	}
 
+	// Apply per-setting changes after named-list expansion and before any consumer
+	// caches form matches. Both spellings of perk-magazine represent one setting.
+	static void ApplyHolotapeRules()
+	{
+		item_rules::Rules rules;
+		for (const auto& info : info_list) {
+			auto& members = rules[item_rules::Path(info.path)];
+			for (const auto& id : tmp[info.path]) members.insert(item_rules::Identity(id));
+		}
+		auto& categories = rules[holotape_rules::category];
+		for (const auto token : holotape_rules::categories) {
+			if (notifyCategoryMask & GetNotifyCategoryBit(token)) categories.insert(token);
+		}
+		auto& legendary = rules[holotape_rules::legendary];
+		if (notifyLegendaryEquipment) legendary.insert("true");
+
+		const auto base = rules;
+		if (!holotape_rules::Initialize(holotapeFile, rules) || rules == base) return;
+		for (const auto& info : info_list) {
+			const auto path = item_rules::Path(info.path);
+			const auto& ids = rules.at(path);
+			if (ids == base.at(path)) continue;
+			auto& values = tmp[info.path];
+			values.clear();
+			if (path == info.path) values.insert(ids.begin(), ids.end());
+		}
+		notifyCategoryMask = 0;
+		for (const auto& token : rules.at(holotape_rules::category)) notifyCategoryMask |= GetNotifyCategoryBit(token);
+		notifyLegendaryEquipment = rules.at(holotape_rules::legendary).contains("true");
+	}
+
 	void LoadInjectionData()
 	{
 		REX::DEBUG("source=native component=injection_data event=load_started");
+		ApplyHolotapeRules();
 		auto next = std::make_shared<ResolvedData>();
 
 		for (const auto& info : info_list)

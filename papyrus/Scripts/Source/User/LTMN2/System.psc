@@ -636,6 +636,7 @@ Function SetupHolotape()
     RegisterForExternalEvent("LTMN_ConfigReady", "HolotapeReady")
     RegisterForExternalEvent("LTMN_ConfigChange", "HolotapeChange")
     RegisterForExternalEvent("LTMN_ConfigAction", "HolotapeAction")
+    RegisterForExternalEvent("LTMN_ConfigRules", "HolotapeRules")
     RegisterForExternalEvent("LTMN_ConfigHistory", "HolotapeHistory")
     RegisterForExternalEvent("LTMN_ConfigJapanese", "HolotapeJapanese")
     RegisterForMenuOpenCloseEvent(PIPBOY_HOLOTAPE_MENU)
@@ -651,11 +652,53 @@ Function RetireHolotape()
     UnregisterForExternalEvent("LTMN_ConfigReady")
     UnregisterForExternalEvent("LTMN_ConfigChange")
     UnregisterForExternalEvent("LTMN_ConfigAction")
+    UnregisterForExternalEvent("LTMN_ConfigRules")
     UnregisterForExternalEvent("LTMN_ConfigHistory")
     UnregisterForExternalEvent("LTMN_ConfigJapanese")
     UnregisterForMenuOpenCloseEvent(PIPBOY_HOLOTAPE_MENU)
     UnregisterForMenuOpenCloseEvent(TERMINAL_HOLOTAPE_MENU)
     StartHolotapeKeyRegistration(false)
+EndFunction
+
+; Authorize one exact change in the current movie. A page request is read-only.
+Function HolotapeRules(int token, int request, string path, int mode, string query, int page, int entryIndex)
+    string menuName = holotapeMenu
+    If (menuName == "" || token != holotapeSession || request <= 0 || !UI.IsMenuOpen(menuName) || HolotapeStatus() != 0)
+        Return
+    EndIf
+    If (token != holotapeSession || (UI.Get(menuName, "root1.ltSession") as int) != token)
+        Return
+    EndIf
+    int outcome = 0
+    If (entryIndex >= 0)
+        Var[] check = new Var[5]
+        check[0] = token
+        check[1] = request
+        check[2] = path
+        check[3] = mode
+        check[4] = entryIndex
+        If (!(UI.Invoke(menuName, "root1.ltAuthorizeRule", check) as bool) || token != holotapeSession || menuName != holotapeMenu)
+            Return
+        EndIf
+        If (LTMN2:LootMan.SetItemRule(path, entryIndex, mode == 1))
+            outcome = 1
+        Else
+            outcome = -1
+        EndIf
+    EndIf
+    string[] items = LTMN2:LootMan.GetItemRulePage(path, mode == 1, query, page)
+    Var[] args = new Var[3]
+    args[0] = token
+    args[1] = request
+    args[2] = outcome
+    int i = 0
+    While (i < items.Length && i < 100)
+        args.Add(items[i])
+        i += 1
+    EndWhile
+    If (token == holotapeSession && menuName == holotapeMenu && UI.IsMenuOpen(menuName))
+        UI.Invoke(menuName, "root1.ltRules", args)
+    EndIf
 EndFunction
 
 ; Read-only and on demand. Do not advance the settings write sequence.

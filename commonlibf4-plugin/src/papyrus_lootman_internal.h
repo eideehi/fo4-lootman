@@ -351,6 +351,7 @@ namespace papyrus_lootman
 		bool& outMatched);
 	const char* GetFormEditorIDOrEmpty(const RE::TESForm* form);
 	std::string GetFormName(RE::TESForm* form);
+	std::string GetSourceIdentifier(RE::TESForm* form);
 	RE::TESFormID FormIDForLog(const RE::TESForm* form);
 	std::string GetFormTypeName(RE::ENUM_FORM_ID formType);
 	// Collapse control/whitespace runs and neutralize quotes in attacker-influenced free text (form

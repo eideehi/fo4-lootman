@@ -66,6 +66,9 @@ package {
         private var actionPress:Boolean = false;
         private var closeAfterActionAt:int = 0;
         private var history:RecentLoot;
+        private var rules:ItemRules;
+        private var ruleSerial:int = 0;
+        private var ruleDeadline:int = 0;
         private var searchInput:SearchInput;
         private var drawnBegin:int;
         private var drawnEnd:int;
@@ -275,6 +278,10 @@ package {
             if (closeAfterActionAt) {
                 if (now >= closeAfterActionAt) closeTape();
                 return;
+            }
+            if (rules && rules.request && now >= ruleDeadline) {
+                rules.fail(local("No response. Go back and check the list.", "応答なし。戻って一覧を確認してください。"));
+                showSearch(0);
             }
             if (history && history.loading && historyDeadline && now >= historyDeadline) {
                 historyDeadline = 0;
@@ -564,6 +571,42 @@ package {
             return true;
         }
 
+        private function requestRules(focus:int, index:int = -1):void {
+            rules.focus = focus;
+            // Removing the last row can invalidate the current page. Keep the save result.
+            if (index >= 0) rules.page = 0;
+            rules.begin(++ruleSerial, index);
+            ruleDeadline = getTimer() + READY_WAIT_MS;
+            showSearch(0);
+            this["f4se"].SendExternalEvent("LTMN_ConfigRules", ltSession, rules.request,
+                rules.path, int(rules.adding), rules.query, rules.page, index);
+        }
+
+        public function ltAuthorizeRule(token:int, request:int, path:String, mode:int, index:int):Boolean {
+            if (closing || !rules || rules.authorized || !request || token != ltSession || request != rules.request
+                    || path != rules.path || mode != int(rules.adding) || index < 0 || index != rules.pending
+                    || getTimer() >= ruleDeadline) return false;
+            rules.authorized = true;
+            return true;
+        }
+
+        public function ltRules(token:int, request:int, outcome:int, ...records):void {
+            if (closing || !rules || !request || token != ltSession || request != rules.request) return;
+            if (!rules.receive(outcome, records)) {
+                requestRules(0);
+                return;
+            }
+            showSearch(rules.focus);
+        }
+
+        private function openRules(entry:Object):void {
+            parents.push({group:group, offset:scrollOffset, selected:selected});
+            changeSelection(0);
+            rules = new ItemRules(entry, local);
+            group = rules;
+            requestRules(0);
+        }
+
         private function openHistory(entry:Object):void {
             parents.push({group:group, offset:scrollOffset, selected:selected});
             changeSelection(0);
@@ -622,6 +665,17 @@ package {
             searchEnded = getTimer();
             commonConfirmAt = -1;
             history.finish(apply);
+            if (rules) {
+                group = rules;
+                var term:String = history.query;
+                history = null;
+                if (apply && rules.query != term) {
+                    rules.query = term;
+                    rules.page = 0;
+                    requestRules(1);
+                    return;
+                }
+            }
             showSearch(1);
         }
 
@@ -747,6 +801,8 @@ package {
             if (!initialized || closeAfterActionAt) return false;
             if (entry.type == "group") return true;
             if (entry.type == "history") return status == 0;
+            if (entry.type == "rulePath") return status == 0 && !unsynced && !hasWrites();
+            if (rules && (rules.request || entry.type == "message")) return false;
             if (history) return entry.type == "category" || entry.type == "search" || entry.type == "inputMode"
                 || entry.type == "letters" || entry.type == "erase" || entry.type == "clearSearch";
             if (unsynced || (utilityProgress && !utilityProgress.done)) return false;
@@ -1073,6 +1129,7 @@ package {
                 return inFlight && inFlight.action ? local("Action did not respond", "操作から応答がありません")
                     : local("Write did not respond", "書き込みから応答がありません");
             }
+            if (rules) return history ? "" : rules.status;
             if (history && !history.loading) {
                 var term:String = history.editing ? "" : history.query;
                 return (term ? term.substr(-11) + "   " : "") + history.matches
@@ -1236,10 +1293,13 @@ package {
                     choice(FIELD_X, center, FIELD_W, local("Clear", "解除"), 20, ink, paper, hover == "clear");
                     return;
                 case "inputMode":
+                case "ruleMode":
+                case "rulePage":
                 case "category":
                     selector(y, entry.value, entry.options, ink, paper, hover);
                     return;
                 case "search":
+                case "ruleItem":
                 case "loot":
                     text = entry.value;
                     break;
@@ -1249,6 +1309,7 @@ package {
                 case "clearSearch":
                     text = local("Clear", "クリア");
                     break;
+                case "rulePath":
                 case "history":
                 case "group":
                     text = !initialized && !unsynced ? "—" : local("Open", "開く");
@@ -1344,6 +1405,7 @@ package {
         }
 
         private function confirmationDetails():String {
+            if (confirmation.type == "ruleItem") return rules.path + "   " + confirmation.source;
             if (confirmation.type == "reset") return resetSummary();
             if (confirmation.name == "MoveItems") {
                 return local("From ", "移動元 ") + confirmedOption("MoveItemsFrom") + " → "
@@ -1572,6 +1634,8 @@ package {
                     return x >= SLIDER_LEFT - 12 && x <= SLIDER_RIGHT + 12 ? "slider" : "";
                 case "letters":
                     return x >= 56 && x < 56 + rows[row].letters.length * 51 ? "letter" + letterAt(x, rows[row]) : "";
+                case "rulePage":
+                case "ruleMode":
                 case "category":
                 case "dropdown":
                     return optionArrowAt(x);
@@ -1812,7 +1876,8 @@ package {
             if (shift || ctrl || vk==164 || vk==165) {
                 rawModifierKeys[vk] = pressed;
             }
-            if (pressed) correctFirstStep();
+            // A menu direction may arrive before the raw arrow key carries its modifiers.
+            correctFirstStep();
         }
 
         private function onKey(event:KeyboardEvent):void {
@@ -1970,11 +2035,15 @@ package {
             if (firstStepDirection == 0 || !selectedType("slider") || getTimer() - firstStepAt > 110) {
                 return;
             }
+            // Keep the short Shift/Ctrl grace period even after a tap. Alt may
+            // shrink a held step, but must never change a completed tap.
+            var fine:Boolean = fineHeld();
+            if (fine && !usingPad() && directionHeld == 0) return;
             var step:Number = sliderStep();
-            // A late modifier press can shrink the initial step. Its release must not undo it.
-            if (fineHeld() ? step != firstStepAmount : firstStepAmount >= selectedEntry.step && step > firstStepAmount) {
+            if (fine || step > firstStepAmount) {
                 firstStepAmount = step;
                 commit(selectedEntry, firstStepBase + firstStepDirection * step);
+                if (fine) firstStepDirection = 0;
             }
         }
 
@@ -1988,6 +2057,15 @@ package {
             switch (entry.type) {
                 case "inputMode":
                     toggleInputMode();
+                    break;
+                case "ruleMode":
+                    rules.adding = !rules.adding;
+                    rules.page = 0;
+                    requestRules(0);
+                    break;
+                case "rulePage":
+                    rules.page = (rules.page + direction + rules.pages) % rules.pages;
+                    requestRules(2);
                     break;
                 case "category":
                     history.cycle(direction);
@@ -2029,7 +2107,8 @@ package {
                 case "right":
                     var direction:int = action == "left" ? -1 : 1;
                     if (selectedType("slider") && canEdit(selectedEntry)) {
-                        firstStepDirection = direction;
+                        // Fine is the highest priority, even for whole-number sliders.
+                        firstStepDirection = fineHeld() ? 0 : direction;
                         firstStepAt = now;
                         firstStepBase = displayed[selectedEntry.id];
                         firstStepAmount = sliderStep();
@@ -2456,14 +2535,32 @@ package {
             var entry:Object = selectedEntry;
             if (!entry || !canEdit(entry)) return;
             switch (entry.type) {
+                case "rulePath":
+                    openRules(entry);
+                    break;
+                case "ruleItem":
+                    openConfirmation({type:"ruleItem", index:entry.index, source:entry.source,
+                        label:entry.value + " · " + rules.label, help:entry.label + local(
+                            " — Apply to all saves after restarting the game?", "　ゲーム再起動後、全セーブに反映しますか？")}, entryKey);
+                    break;
                 case "history":
                     openHistory(entry);
                     break;
+                case "ruleMode":
+                case "rulePage":
                 case "category":
                     adjust(1);
                     break;
                 case "search":
                     commonConfirmAt = -1;
+                    if (rules) {
+                        history = new RecentLoot({label:rules.label, categories:[], catalog:true}, local);
+                        history.query = rules.query;
+                        history.loading = false;
+                        history.canConvert = history.readingsRequested = HoloCatalog.JA;
+                        historyView++;
+                        group = history;
+                    }
                     history.edit();
                     resumeSearch(entryKey);
                     showSearch(0);
@@ -2537,6 +2634,12 @@ package {
         private function runAction():void {
             if (!confirmation || !canEdit(confirmation) || hasWrites() || confirmationEntryKey
                     || getTimer() - confirmationOpened < 150) return;
+            if (confirmation.type == "ruleItem") {
+                var index:int = confirmation.index;
+                dismissConfirmation();
+                requestRules(0, index);
+                return;
+            }
             if (confirmation.type == "reset") {
                 resetCategory();
                 return;
@@ -2635,6 +2738,8 @@ package {
             } else if (history && history.editing) {
                 finishSearch(false);
             } else if (parents.length) {
+                if (rules && rules.request && rules.pending >= 0) return;
+                rules = null;
                 history = null;
                 if (utilityProgress && utilityProgress.done) utilityProgress = null;
                 var parentView:Object = parents.pop();
@@ -2748,6 +2853,7 @@ package {
                 inFlight = null;
                 confirmation = null;
                 group = null;
+                rules = null;
                 history = null;
                 utilityProgress = null;
                 parents = [];

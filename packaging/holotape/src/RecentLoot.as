@@ -18,6 +18,7 @@ package {
         public var column:int = 0;
         public var matches:int = 0;
         private var items:Array = [];
+        private var catalog:Boolean;
         private var categories:Array;
         private var category:int = 0;
         private var local:Function;
@@ -32,6 +33,7 @@ package {
             label = entry.label;
             skipped = Boolean(entry.skipped);
             categories = entry.categories;
+            catalog = Boolean(entry.catalog);
             message(local("Reading history…", "履歴を読み込み中…"));
         }
 
@@ -216,6 +218,15 @@ package {
                         : "IMEをオフにして半角英字で入力（enpitsu → えんぴつ）。漢字は一覧から選べます。")
                 : local("Type a name or select letters from the grid.",
                     "英数字をそのまま入力します。ローマ字でもかなを検索できます。");
+            if (catalog) {
+                // Search runs over the full native catalog on submit. The current
+                // result page cannot supply all possible next characters.
+                if (!editing) return;
+                letters = "abcdefghijklmnopqrstuvwxyz0123456789 ._-|".split("");
+                if (kanaMode) letters = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをんがぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽぁぃぅぇぉゃゅょっー".split("").concat(letters);
+                tip = local("Enter part of a name, plugin or ID. Submit to search all pages.",
+                    "名前・プラグイン・IDの一部を入力し、確定すると全ページを検索します。");
+            }
             if (editing) {
                 var modes:Array = [local("Kana", "かな"), local("ABC", "英数")];
                 entries = [
@@ -256,7 +267,7 @@ package {
                 }
             }
             if (editing) {
-                letters.sort();
+                if (!catalog) letters.sort();
                 for (var i:int = 0; i < letters.length; i += COLUMNS) {
                     entries.push({type:"letters", letters:letters.slice(i, i + COLUMNS), help:tip});
                 }

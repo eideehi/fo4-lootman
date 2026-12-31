@@ -62,6 +62,10 @@ int Function LootNearbyReferences(ObjectReference player, ObjectReference dest, 
 ; Result layout: [processed, successful, moved stacks, hit object limit, hit time budget, candidates, ACTI, ALCH, AMMO, ARMO, BOOK, CONT, FLOR, INGR, KEYM, MISC, NPC_, WEAP].
 int[] Function LootNearbyEnabledReferences(ObjectReference player, ObjectReference dest, ObjectReference activator, ObjectReference workshop, int enabledFormTypeMask, int itemType, bool playPickupSound, bool playContainerAnimation, bool unlockLockedContainer, Form bobbyPin, Perk locksmith01, Perk locksmith02, Perk locksmith03, Perk locksmith04) global native
 
+; The page header is count:pages. Row handles index the immutable native catalog.
+string[] Function GetItemRulePage(string path, bool adding, string query, int page) global native
+bool Function SetItemRule(string path, int entryIndex, bool adding) global native
+
 ; Return up to 100 distinct recently collected items, newest first, as category:count:name.
 ; Category is an ITEM_TYPE bit from LTMN2:Properties, or 256 for other items.
 string[] Function GetRecentLootItems() global native

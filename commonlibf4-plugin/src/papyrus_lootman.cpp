@@ -1,3 +1,4 @@
+#include "holotape_rules.h"
 #include "papyrus_lootman_internal.h"
 #include "recent_loot.h"
 #include "japanese_search.h"
@@ -54,6 +55,10 @@ namespace papyrus_lootman
 			&LootNearbyReferences, false, false);
 		vm->BindNativeMethod("LTMN2:LootMan"sv, "LootNearbyEnabledReferences"sv,
 			&LootNearbyEnabledReferences, false, false);
+		vm->BindNativeMethod("LTMN2:LootMan"sv, "GetItemRulePage"sv,
+			&holotape_rules::Page, false, false);
+		vm->BindNativeMethod("LTMN2:LootMan"sv, "SetItemRule"sv,
+			&holotape_rules::Set, false, false);
 		vm->BindNativeMethod("LTMN2:LootMan"sv, "GetRecentLootItems"sv,
 			&recent_loot::GetRecentLootItems, false, false);
 		vm->BindNativeMethod("LTMN2:LootMan"sv, "GetRecentSkippedItems"sv,

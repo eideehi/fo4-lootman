@@ -418,6 +418,29 @@ For force install and uninstall, exit the Pip-Boy or terminal after
 confirming to let the action finish. Follow [Uninstalling](#uninstalling) before removing the mod
 files.
 
+#### Edit item rules on the holotape
+
+Open **Loot filters → JSON item rules** and choose a setting. For example,
+to leave pencils in the world, select **Exclude items**.
+
+1. Set **List** to **Available**. You can find items from loaded plugins
+   even if neither you nor LootMan has one.
+2. Choose **Search by name or ID**. Enter part of a name, plugin filename
+   or local hex ID. Search covers every page. Check the plugin and ID in
+   the selected row's details to distinguish items with the same name.
+3. Select the item and confirm **Add**. To undo the change, switch to
+   **Listed**, select the entry and confirm **Remove**.
+
+The list shows saved changes immediately. **Restart Fallout 4** to apply
+them to looting and notifications across all saves. Each setting has its
+own changes in `Data/LootMan/Holotape/rules.json`. Removing a default or a
+shared list member affects only that setting. Adding it back restores its
+original membership. The original JSON files and shared lists stay intact.
+
+If saving fails, check that the folder is writable. After editing a file
+outside the game, restart before making more changes. Back up `rules.json`
+before moving it out of the folder to restore all original rules.
+
 #### Recently collected items
 
 Open **System → Recently collected items** to see up to 100 different item

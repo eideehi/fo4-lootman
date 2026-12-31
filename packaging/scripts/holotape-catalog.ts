@@ -31,6 +31,7 @@ interface Row {
 	help: string;
 	categories?: string[];
 	skipped?: boolean;
+	path?: string;
 }
 
 export type Item = Row & {
@@ -147,6 +148,37 @@ export function catalog(lang: Language) {
 		}
 		return rows;
 	}
+	function rule(path: string, ja: string, en: string): Row {
+		return {
+			type: "rulePath", path, label: t(ja, en),
+			help: path + t("　登録済みの項目を削除するか、全プラグインから追加します。ゲーム再起動後に全セーブへ反映されます。",
+				"  Remove entries or add from loaded plugins. Changes apply to all saves after restarting the game."),
+		};
+	}
+	const rules = group(t("JSON アイテム設定", "JSON item rules"),
+		t("所持していないアイテムも検索できます。元のファイルは変更しません。", "Find items even if you don’t own them. Original files stay intact."),
+		rule("/exclude/form", "収集から除外", "Exclude items"),
+		rule("/exclude/keyword", "キーワードで除外", "Exclude by keyword"),
+		rule("/notify/item", "取得通知の対象", "Notify on pickup"),
+		rule("/notify/category", "取得通知のカテゴリ", "Notification categories"),
+		rule("/notify/legendary-equipment", "レジェンダリー装備の通知", "Notify for legendary gear"),
+		rule("/include/activator", "アクティベーターを許可", "Allow activators"),
+		rule("/include/activation-block", "起動制限の例外", "Activation exceptions"),
+		rule("/include/featured-item", "重要アイテムを許可", "Allow featured items"),
+		rule("/include/quest-item", "クエスト品を許可", "Allow quest items"),
+		rule("/include/unique-item", "ユニーク品を許可", "Allow unique items"),
+		rule("/include/legendary-only-exception", "レジェンダリー限定の例外", "Legendary-only exceptions"),
+		rule("/alch-type/alcohol", "分類・酒類", "Classify as alcohol"),
+		rule("/alch-type/chemistry", "分類・薬品", "Classify as chems"),
+		rule("/alch-type/food", "分類・食料", "Classify as food"),
+		rule("/alch-type/nuka-cola", "分類・ヌカ・コーラ", "Classify as Nuka-Cola"),
+		rule("/alch-type/stimpak", "分類・スティムパック", "Classify as stimpaks"),
+		rule("/alch-type/syringe-ammo", "分類・シリンジャー弾", "Classify as syringer ammo"),
+		rule("/alch-type/water", "分類・水", "Classify as water"),
+		rule("/book-type/perk-magazine", "分類・スキル雑誌", "Classify as perk magazines"),
+		rule("/misc-type/bobblehead", "分類・ボブルヘッド", "Classify as bobbleheads"),
+		rule("/weap-type/grenade", "分類・グレネード", "Classify as grenades"),
+		rule("/weap-type/mine", "分類・地雷", "Classify as mines"));
 	const groups = [
 		group(t("一般設定", "General"), t("自動収集のオン・オフ、通知、効果音、ログを設定します。", "Configure automatic looting, notifications, sounds and logging."),
 			row("EnableLootMan", t("自動収集", "Automatic looting"), t("周囲のアイテムを自動で収集します。", "Automatically collect nearby items.")),
@@ -180,7 +212,8 @@ export function catalog(lang: Language) {
 					...["Alcohol", "Chemistry", "Food", "NukaCola", "Stimpak", "SyringerAmmo", "Water", "Other"].map(k => row("EnableALCHItem" + k))),
 				group(categories.BOOK, t("スキル雑誌とその他の本を区別します。", "Choose perk magazines and other books separately."), row("EnableBOOKItemPerkMagazine"), row("EnableBOOKItemOther")),
 				group(categories.MISC, t("ボブルヘッドとその他のアイテムを区別します。", "Choose bobbleheads and other miscellaneous items separately."), row("EnableMISCItemBobblehead"), row("EnableMISCItemOther")),
-				group(categories.WEAP, t("グレネード、地雷、その他の武器を選びます。", "Choose grenades, mines and other weapons separately."), row("EnableWEAPItemGrenade"), row("EnableWEAPItemMine"), row("EnableWEAPItemOther")))),
+				group(categories.WEAP, t("グレネード、地雷、その他の武器を選びます。", "Choose grenades, mines and other weapons separately."), row("EnableWEAPItemGrenade"), row("EnableWEAPItemMine"), row("EnableWEAPItemOther"))),
+			rules),
 		group(t("ユーティリティ", "Utilities"), t("アイテムの移動や解体を行います。", "Move or scrap items in an inventory."),
 			group(t("アイテムの移動", "Move items"), t("移動元、移動先、アイテムの種類を指定します。", "Select a source, a destination and an item type."),
 				row("MoveItemsFrom"), row("MoveItemsTo"), row("MoveItemsType"),

@@ -38,6 +38,17 @@ to its inputs. Both languages must use the same file.
   while switching categories. The root has six rows and a Close button.
   A long category shows six consecutive rows. Scroll offsets and selection
   slots are local to the view. Writes always use the stable setting ID.
+- `src/ItemRules.as` keeps the selected JSON path, list mode, query and
+  page separate from the settings snapshot and pickup history. The movie
+  authorizes one confirmed catalog index per session and request via
+  `ltAuthorizeRule`. `LTMN2:System.HolotapeRules` returns the match and page
+  counts plus up to 24 records. Each record carries an index, plugin-local
+  identifier and display label separated by newlines.
+- `holotape_rules.cpp` builds the catalog from loaded records at game
+  startup. It applies `Data/LootMan/Holotape/rules.json` after named lists
+  expand and before the native filters cache their results. The version 1
+  file stores additions and removals by canonical setting path. Writes update
+  the editor immediately. Restart the game to rebuild the active filters.
 - `LTMN2:System` registers the F4SE listeners on quest startup and save load.
   Each movie receives one snapshot. The first four arguments are session,
   controller mode, install status and utility busy state. The rest are the
@@ -125,6 +136,17 @@ Use a disposable save. With and without MCM, verify an existing tape and a
 newly crafted tape, in both the Pip-Boy and a terminal. Reopen immediately
 after changing values and after loading a save. Compare world and inventory
 filters for the same item type and check that they remain independent.
+
+Hold Alt and step right from 6 m. Reopen the tape at 6.05 m, then hold
+both bumpers and step left to get back to 6 m. Try a whole-number object
+limit and check that its smallest step remains one.
+
+Use a disposable game directory for JSON edits because these apply to
+every save. Under Loot filters, open JSON item rules and Exclude items.
+Search Available for a pencil, cancel once, then add it. Restart and check
+that a nearby pencil stays put while water is collected. Remove the pencil
+from Listed. Repeat with a named list shared by two settings and verify
+that only the selected path changes and both source files stay intact.
 
 Try a keyboard chord, a modifier by itself and a gamepad button. Check the
 same action mapped in MCM, an unbound action, input during initialization,
