@@ -766,7 +766,7 @@ package {
         private function normalize(entry:Object, value:Number):Number {
             switch (entry.type) {
                 case "slider":
-                    var stepped:Number = entry.min + Math.round((value - entry.min) / entry.step) * entry.step;
+                    var stepped:Number = entry.min + Math.round((value - entry.min) / entry.fineStep) * entry.fineStep;
                     return Math.max(entry.min, Math.min(entry.max, Number(stepped.toFixed(6))));
                 case "dropdown":
                     return Math.max(0, Math.min(entry.options.length - 1, Math.round(value)));
@@ -812,11 +812,12 @@ package {
         }
 
         private function readNumber(value:*):Number {
-            return Number(Number(value).toFixed(6));
+            // Discard float32 noise from a snapshot or acknowledgement (e.g. 200.05 m).
+            return Number(Number(value).toFixed(2));
         }
 
         private function numeric(value:Number, unit:String):String {
-            return String(Number(value.toFixed(1))) + (unit || "");
+            return String(Number(value.toFixed(2))) + (unit || "");
         }
 
         private function stateText():String {
@@ -1322,7 +1323,9 @@ package {
                 hint = usingPad()
                     ? local("Left/Right ", "左右 ") + base + "  [ LB ] " + medium + "  [ RB ] " + large
                     : local("Left/Right ", "左右 ") + base + "  [ Shift ] " + medium + "  [ Ctrl ] " + large;
-                hint += local("  Hold to accelerate", "  長押しで加速");
+                if (entry.fineStep < entry.step)
+                    hint += (usingPad() ? "  [ LB+RB ] " : "  [ Alt ] ") + numeric(entry.fineStep, entry.unit);
+                else hint += local("  Hold to accelerate", "  長押しで加速");
             } else if (entry && busyUtility && isUtility(entry)) {
                 hint = local("Exit the Pip-Boy or terminal, then reopen the holotape.",
                     "Pip-Boy または端末を閉じ、処理後に再生し直してください。");
@@ -1447,10 +1450,18 @@ package {
         }
 
         private function sliderValue(entry:Object, x:Number):Number {
-            return entry.min + (entry.max - entry.min) * (x - SLIDER_LEFT) / (SLIDER_RIGHT - SLIDER_LEFT);
+            var step:Number = fineHeld() ? entry.fineStep : entry.step;
+            var offset:Number = (entry.max - entry.min) * (x - SLIDER_LEFT) / (SLIDER_RIGHT - SLIDER_LEFT);
+            return entry.min + Math.round(offset / step) * step;
+        }
+
+        private function fineHeld():Boolean {
+            return usingPad() ? padButtons[274] && padButtons[275] : (comboMask() & 4) != 0;
         }
 
         private function modifierLabel():String {
+            if (fineHeld()) return selectedEntry.fineStep == selectedEntry.step ? ""
+                : (usingPad() ? "LB+RB ×0.1" : "Alt ×0.1");
             if (usingPad()) return padButtons[275] ? "RB ×100" : (padButtons[274] ? "LB ×10" : "");
             if (ctrlHeld()) {
                 return "Ctrl ×100";
@@ -1801,7 +1812,7 @@ package {
             if (shift || ctrl || vk==164 || vk==165) {
                 rawModifierKeys[vk] = pressed;
             }
-            correctFirstStep();
+            if (pressed) correctFirstStep();
         }
 
         private function onKey(event:KeyboardEvent):void {
@@ -1846,7 +1857,7 @@ package {
             if (vk > 0 && vk == capturedKey && now - captureEnded < 180) {
                 return;
             }
-            if (isShift(vk) || isCtrl(vk)) {
+            if (isShift(vk) || isCtrl(vk) || vk == 164 || vk == 165) {
                 render();
                 return;
             }
@@ -1918,7 +1929,7 @@ package {
             delete pressedKeys[keyCode];
             releaseEntryKey(vk);
             directionInput(0, false, "key" + keyCode, "Key");
-            if (isShift(vk) || isCtrl(vk)) {
+            if (isShift(vk) || isCtrl(vk) || vk == 164 || vk == 165) {
                 render();
             }
         }
@@ -1948,6 +1959,7 @@ package {
 
         private function sliderStep(boost:int = 1):Number {
             var step:Number = selectedEntry.step;
+            if (fineHeld()) return selectedEntry.fineStep;
             if (usingPad()) return step * (padButtons[275] ? 100 : padButtons[274] ? 10 : boost);
             if (ctrlHeld()) return step * 100;
             if (shiftHeld()) return step * 10;
@@ -1959,7 +1971,8 @@ package {
                 return;
             }
             var step:Number = sliderStep();
-            if (step > firstStepAmount) {
+            // A late modifier press can shrink the initial step. Its release must not undo it.
+            if (fineHeld() ? step != firstStepAmount : firstStepAmount >= selectedEntry.step && step > firstStepAmount) {
                 firstStepAmount = step;
                 commit(selectedEntry, firstStepBase + firstStepDirection * step);
             }
@@ -2075,7 +2088,7 @@ package {
                     else if (ctrl) rawCtrl = false;
                     else rawAlt = false;
                 }
-                correctFirstStep();
+                if (pressed) correctFirstStep();
                 render();
             }
             if (capturing && pressed) {

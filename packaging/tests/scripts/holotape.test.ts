@@ -164,8 +164,11 @@ describe("holotape configuration", () => {
 		for (const [, condition, args] of config.matchAll(/If \((id == [^\n]+)\)\s+Return IsHolotapeStep\(value, ([\d., ]+)\)/g)) {
 			for (const [, id] of condition.matchAll(/id == "(\w+)"/g)) limits.set(id, args.split(",").map(Number));
 		}
+		const fine = new Map([["LootingRange", 0.05], ["LootingTimeBudgetMs", 0.05], ["WorkerInvokeInterval", 0.01], ["CarryWeight", 10]]);
 		for (const item of items.filter(row => row.type === "slider")) {
-			expect(limits.get(item.name), item.name).toEqual([item.min, item.max, item.step]);
+			expect(item.fineStep).toBe(fine.get(item.name) ?? 1);
+			expect(limits.get(item.name), item.name).toEqual([item.min, item.max, item.fineStep]);
+			expect(item.step).toBe(fine.has(item.name) ? item.fineStep! * 10 : 1);
 		}
 	});
 

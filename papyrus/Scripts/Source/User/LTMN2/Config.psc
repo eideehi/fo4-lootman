@@ -283,13 +283,13 @@ EndFunction
 
 bool Function IsHolotapeSliderValue(string id, float value) global
     If (id == "LootingRange")
-        Return IsHolotapeStep(value, 1.0, 256.0, 0.5)
+        Return IsHolotapeStep(value, 1.0, 256.0, 0.05)
     ElseIf (id == "CarryWeight")
-        Return IsHolotapeStep(value, 100.0, 10000.0, 100.0)
+        Return IsHolotapeStep(value, 100.0, 10000.0, 10.0)
     ElseIf (id == "WorkerInvokeInterval")
-        Return IsHolotapeStep(value, 0.1, 10.0, 0.1)
+        Return IsHolotapeStep(value, 0.1, 10.0, 0.01)
     ElseIf (id == "LootingTimeBudgetMs")
-        Return IsHolotapeStep(value, 0.5, 30.0, 0.5)
+        Return IsHolotapeStep(value, 0.5, 30.0, 0.05)
     ElseIf (id == "MaxLootableObjectsPerPass")
         Return IsHolotapeStep(value, 1.0, 256.0, 1.0)
     ElseIf (id == "MaxContainersPerPass" || id == "MaxActorsPerPass")
@@ -306,8 +306,8 @@ bool Function IsHolotapeStep(float value, float minimum, float maximum, float st
     EndIf
     int steps = ((value - minimum) / step + 0.5) as int
     float expected = minimum + steps * step
-    ; 0.1 steps arrive as single-precision floats after crossing Scaleform.
-    Return value >= expected - 0.00001 && value <= expected + 0.00001
+    ; Allow a single-precision rounding difference near the 256 m maximum.
+    Return value >= expected - 0.00003 && value <= expected + 0.00003
 EndFunction
 
 ; ---------------------------------------------------------------------------

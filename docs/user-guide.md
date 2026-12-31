@@ -393,7 +393,10 @@ settings were saved.
 
 Drag a slider or hold left or right to accelerate. Hold Shift or LB for ten
 steps at a time, or Ctrl or RB for a hundred. For example, at the default
-0.5 meter step, Shift and Right add 5 meters.
+0.5 meter step, Shift and Right add 5 meters. Hold **Alt** or **LB + RB**
+together for one tenth of a step. This gives 0.05 meters for range, 0.01
+seconds for interval, 0.05 milliseconds for time budget and 10 pounds for
+carry weight. Object counts always change by at least one.
 
 Select a hotkey and release the button that opened the prompt. Press the
 desired key, combination such as Shift+P, or gamepad button. To bind a

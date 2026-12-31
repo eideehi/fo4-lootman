@@ -39,6 +39,7 @@ export type Item = Row & {
 	min?: number;
 	max?: number;
 	step?: number;
+	fineStep?: number;
 	unit?: string;
 	options?: string[];
 } & ({ type: SettingType; defaultValue: number } | { type: "button"; defaultValue?: never });
@@ -110,6 +111,7 @@ export function catalog(lang: Language) {
 				Math.abs(min + Math.round((defaultValue - min) / step) * step - defaultValue) > 1e-6) {
 				throw new Error(`Invalid slider default for ${name}: ${defaultValue}`);
 			}
+			item.fineStep = o?.sourceType?.toLowerCase() === "propertyvalueint" ? Math.max(1, step / 10) : step / 10;
 		}
 		if (type === "dropdown" && !item.options?.[defaultValue]) {
 			throw new Error(`Invalid option default for ${name}: ${defaultValue}`);
