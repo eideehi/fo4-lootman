@@ -41,7 +41,7 @@ dependency's own release page when setting up F4SE or MCM.
 
 The current FOMOD installer presents the following groups in order:
 
-1. **About Compatibility** — a required acknowledgement of the 3.5.0 update
+1. **About Compatibility** — a required acknowledgement of the 3.6.0 update
    compatibility notice. You cannot deselect it.
 2. **Select the plugin and holotape language.** Choose English or Japanese for
    `LootMan.esp` and the holotape menu.
@@ -56,12 +56,12 @@ The current FOMOD installer presents the following groups in order:
 
 ### Updating From Older Versions
 
-LootMan 3.5.0 supports overwrite updates from LootMan 2.x and earlier 3.x
+LootMan 3.6.0 supports overwrite updates from LootMan 2.x and earlier 3.x
 releases.
 
-LootMan 3.5.0 does not support overwrite updates from LootMan 1.x. If you are
+LootMan 3.6.0 does not support overwrite updates from LootMan 1.x. If you are
 upgrading from 1.x, uninstall 1.x and make a clean save before installing
-3.5.0.
+3.6.0.
 
 When a save from 3.2.0 or earlier is loaded under 3.3.0, the settlement-looting,
 carry-weight-limit, and pickup-message settings are renamed and their On/Off
@@ -72,7 +72,7 @@ downgrade to 3.2.0, the old settings still hold your pre-3.3.0 values; if you
 then upgrade again, the three new settings are recomputed from those old
 values, so any changes you made on 3.3.0 in between are lost.
 
-When a save from 2.x is loaded under 3.5.0, the v3.0.0 save migration can
+When a save from 2.x is loaded under 3.6.0, the v3.0.0 save migration can
 change two MCM settings:
 
 - If your 2.x save was using manual-only looting (`Looting Interval` set to
@@ -208,7 +208,7 @@ the first save load after the plugin loads.
 | `Native Log Level` | dropdown | Trace, Debug, Info, Warn, Error, Critical, Off | Controls the native DLL log level. Changes are saved to `Data/F4SE/Plugins/LootMan/config.json`. |
 | `Play Pickup Sound` | switch | on / off | Plays sound effects when items are looted. |
 | `Play Container Animation` | switch | on / off | Plays the open animation on containers LootMan loots from, if they are in your view. |
-| `Looting Range` | slider | 1.0 – 256, step 0.5 (meters) | Distance from the player searched on each looting pass. The native plugin clamps the effective range at 200 meters, so slider values above 200 do not enlarge the search beyond 200 meters in 3.5.0. |
+| `Looting Range` | slider | 1.0 – 256, step 0.5 (meters) | Distance from the player searched on each looting pass. The native plugin clamps the effective range at 200 meters, so slider values above 200 do not enlarge the search beyond 200 meters in 3.6.0. |
 | `Carry Weight` | slider | 100 – 10000, step 100 (pounds) | LootMan's maximum carry weight. |
 | `Enable Carry Weight Limit` | switch | on / off | When on, LootMan loots an item stack only if the whole stack still fits under the limit: the `Carry Weight` setting with workshop delivery, or the player's own carry capacity with delivery to player. While that limit is already exceeded, nothing is looted, not even weightless items. With workshop delivery LootMan also stops looting and shows the overweight HUD message while the workshop container is already above `Carry Weight`. Activator objects are not looted while this is on. |
 | `Loot Is Deliver To Player` | switch | on / off | When on, looted items are added to the player inventory instead of LootMan's inventory. Shipments still go to the LootMan workshop container; see `Shipment Interception` below. |
@@ -375,10 +375,10 @@ under **Utility**.
 | --- | --- |
 | General | Automatic looting, messages, sound, container animation and log level |
 | Looting | Search radius, interval, delivery, weight, locks, settlement behavior and processing limits |
-| Loot filters | World objects, inventory items and filters for individual item types |
+| Loot filters | World objects, inventory items, filters for individual item types and JSON item rules |
 | Utilities | Move or scrap items by inventory and category |
 | Hotkeys | Bind the five actions listed above for this save |
-| System | View recently collected items, check status, force installation or uninstall |
+| System | View recently collected and skipped items, check status, force installation or uninstall |
 
 Use the arrow keys, left stick or D-pad to move and adjust values. Select a
 group with Enter, A or a click. Long lists scroll as you move past the top
@@ -994,8 +994,8 @@ removing files. If you hard-remove `LootMan.esp` or its assets from a save that
 still references those static records, another workshop-menu mod may still warn
 about the missing LootMan Trunk entry.
 
-For LootMan 1.x to 3.5.0 upgrades, uninstall 1.x and make a clean save before
-installing 3.5.0. For LootMan 2.x or earlier 3.x releases to 3.5.0,
+For LootMan 1.x to 3.6.0 upgrades, uninstall 1.x and make a clean save before
+installing 3.6.0. For LootMan 2.x or earlier 3.x releases to 3.6.0,
 overwrite updates are supported.
 
 ## Source, Credits, and Licensing
@@ -1037,7 +1037,7 @@ install / uninstall completion messages, which are routed directly through the
 native plugin and appear only when it has loaded.
 
 One additional localized string ships with LootMan but is not displayed by
-the current 3.5.0 code paths:
+the current 3.6.0 code paths:
 
 - `[LootMan] Locked container ignored because there is no Bobby pin.`
 
