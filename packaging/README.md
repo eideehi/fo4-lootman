@@ -36,7 +36,7 @@ pnpm run package:build -- --no-papyrus
 - `pnpm run package:smoke:verify -- <log-path> <fresh-run-token> [suite]` - verify the latest recorded smoke attempt for the selected suite (defaults to `all`)
 - `pnpm run package:deploy` - deploy production artifacts into the game Data directory
 - `pnpm run package:deploy:dev` - build production artifacts with Papyrus and deploy them into the game Data directory
-- `pnpm run package:undeploy` - remove LootMan files from the game Data directory
+- `pnpm run package:undeploy` - remove the deployed mod, keeping custom injection files and saved holotape rules under `Data/LootMan`
 - `pnpm run test:packaging` - run packaging unit tests
 
 The raw CLI remains under `packaging/scripts/cli.ts` and is invoked by the root

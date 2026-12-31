@@ -36,7 +36,26 @@ export function undeploy(config: Config): { removed: string[]; skipped: string[]
 	for (const target of targets) {
 		const fullPath = path.join(dataDir, target);
 		if (fs.existsSync(fullPath)) {
-			fs.removeSync(fullPath);
+			if (target === "LootMan") {
+				// Players store custom injection files and holotape changes here.
+				if (!fs.lstatSync(fullPath).isDirectory()) {
+					skipped.push(target);
+					continue;
+				}
+				const defaults = "injection-data-default.json";
+				const shipped = path.join(fullPath, defaults);
+				if (fs.existsSync(shipped) && fs.lstatSync(shipped).isFile()) {
+					fs.unlinkSync(shipped);
+					removed.push(`${target}/${defaults}`);
+				}
+				if (fs.readdirSync(fullPath).length > 0) {
+					skipped.push(target);
+					continue;
+				}
+				fs.rmdirSync(fullPath);
+			} else {
+				fs.removeSync(fullPath);
+			}
 			console.log(`  Removed: ${target}`);
 			removed.push(target);
 		} else {

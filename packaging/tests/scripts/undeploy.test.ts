@@ -52,6 +52,25 @@ describe("undeploy", () => {
 		expect(fs.existsSync(path.join(dataDir, "Scripts", "LTMN", "Nested", "A.pex"))).toBe(false);
 	});
 
+	it("removes the shipped defaults but keeps holotape rules and custom injection files", () => {
+		const root = createTempDir();
+		dirs.push(root);
+		const config = createTestConfig(root);
+		const dir = path.join(config.fallout4Dir, "Data", "LootMan");
+		const rules = path.join(dir, "Holotape", "rules.json");
+		const patch = path.join(dir, "custom.json");
+		const defaults = path.join(dir, "injection-data-default.json");
+		fs.outputFileSync(rules, '{"version":1,"add":{},"remove":{}}');
+		fs.outputFileSync(patch, '{"exclude":{}}');
+		fs.outputFileSync(defaults, "{}");
+
+		undeploy(config);
+
+		expect(fs.existsSync(defaults)).toBe(false);
+		expect(fs.readFileSync(rules, "utf8")).toBe('{"version":1,"add":{},"remove":{}}');
+		expect(fs.readFileSync(patch, "utf8")).toBe('{"exclude":{}}');
+	});
+
 	it("marks non-existent targets and patterns as skipped", () => {
 		const root = createTempDir();
 		dirs.push(root);
