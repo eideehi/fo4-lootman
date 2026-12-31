@@ -1,12 +1,10 @@
 #pragma once
 
-#include <atomic>
+#include "item_type_cache.h"
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <set>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace injection_data
@@ -119,13 +117,8 @@ namespace injection_data
 		const std::set<std::string>& ids, const std::function<RuleTarget(const std::string&)>& lookup);
 	void Publish(std::shared_ptr<const ResolvedData> next) noexcept;
 
-	struct ItemTypeCache
-	{
-		std::once_flag init;
-		std::atomic<bool> ready{ false };
-		std::unordered_map<RE::TESFormID, std::uint32_t> types;
-	};
-	std::shared_ptr<ItemTypeCache> CurrentItemTypeCache();
+	void IndexItemTypes(ItemTypeCache<RE::TESForm>& cache);
+	std::shared_ptr<const ItemTypeCache<RE::TESForm>> CurrentItemTypes();
 
 	// Initialize reads and normalizes JSON values; LoadInjectionData resolves forms.
 	bool Initialize();

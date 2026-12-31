@@ -124,8 +124,12 @@ namespace papyrus_lootman
 			return false;
 		}
 
-		const auto weaponType = GetWEAPType(form);
-		return weaponType == WEAP::grenade || weaponType == WEAP::mine;
+		// WEAPON_TYPE is an enum, not a bitmask. IsThrownWeapon() uses any(),
+		// so even kGun (9) matches the bits of kGrenade (10) | kMine (11).
+		const auto* weapon = form->As<TESObjectWEAP>();
+		if (!weapon) return true;
+		const auto type = weapon->weaponData.type.get();
+		return type == WEAPON_TYPE::kGrenade || type == WEAPON_TYPE::kMine;
 	}
 
 	// Transfer keeps the whole favorite or equipped stack of consumables, throwables and ammo.
@@ -163,12 +167,8 @@ namespace papyrus_lootman
 		return std::min(protectedCount, stackInfo.totalCount);
 	}
 
-	// ShouldProtectFullTransferStack classifies the WEAP subtype, which reaches MatchesAny and can
-	// deliberately re-raise a recoverable match-probe fault. Both transfer callers run this classification
-	// while holding the source inventory's ReadLockGuard, and under /EHsc that re-raise would unwind past the
-	// guard without running its destructor, leaving the read lock permanently held. Keep this __try frame free
-	// of objects requiring C++ unwinding (mirroring the other Try...Safe probes) so the fault is caught here
-	// and the caller's lock scope still exits normally.
+	// Both callers hold an inventory read lock. Catch faults reading weapon data
+	// here so SEH cannot bypass the caller's lock destructor under /EHsc.
 	bool TryGetPlayerTransferProtectedStackCountSafe(
 		const TESForm* form,
 		const BGSInventoryItem::Stack& stack,

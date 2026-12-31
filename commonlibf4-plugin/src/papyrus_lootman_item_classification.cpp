@@ -1,164 +1,90 @@
 #include "papyrus_lootman_internal.h"
 
 #include <cstdint>
-#include <mutex>
-#include <unordered_map>
 
 #include "injection_data.h"
+
+namespace injection_data
+{
+	void IndexItemTypes(ItemTypeCache<RE::TESForm>& cache)
+	{
+		auto* data = RE::TESDataHandler::GetSingleton();
+		if (!data) return;
+		const auto index = [&cache](const auto& forms, ItemClass group)
+		{
+			for (const auto* form : forms)
+			{
+				RE::TESFormID id{};
+				unsigned long fault{};
+				if (form && papyrus_lootman::TryReadFormIDSafe(form, id, fault))
+					cache.Register(group, id, form);
+			}
+		};
+		index(data->GetFormArray<RE::AlchemyItem>(), ItemClass::alchemy);
+		index(data->GetFormArray<RE::TESObjectBOOK>(), ItemClass::book);
+		index(data->GetFormArray<RE::TESObjectMISC>(), ItemClass::misc);
+		index(data->GetFormArray<RE::TESObjectWEAP>(), ItemClass::weapon);
+	}
+}
 
 namespace papyrus_lootman
 {
 	using namespace RE;
+	using injection_data::ItemClass;
 
-	struct ItemTypeProbe
+	template<class Compute>
+	static auto Classify(const TESForm* form, ItemClass group, Compute compute)
 	{
-		const TESForm* form;
-		ENUM_FORM_ID type;
-		TESFormID formID = 0;
-		std::uint32_t itemType = 0;
-	};
+		if (!form) return compute();
+		TESFormID id{};
+		unsigned long fault{};
+		if (!TryReadFormIDSafe(form, id, fault)) RaiseMatchProbeException(fault);
 
-	static void ClassifyItemTypeCall(void* opaque)
-	{
-		const auto classify = [](const TESForm* form, ENUM_FORM_ID type) -> std::uint32_t
-		{
-			if (type == ENUM_FORM_ID::kALCH)
-			{
-				if (MatchesAny(form, injection_data::alch_type_alcohol)) return alcohol;
-				if (MatchesAny(form, injection_data::alch_type_chemistry)) return chemistry;
-				if (MatchesAny(form, injection_data::alch_type_food)) return food;
-				if (MatchesAny(form, injection_data::alch_type_nuka_cola)) return nuka_cola;
-				if (MatchesAny(form, injection_data::alch_type_stimpak)) return stimpak;
-				if (MatchesAny(form, injection_data::alch_type_syringe_ammo)) return syringe_ammo;
-				if (MatchesAny(form, injection_data::alch_type_water)) return water;
-				return other_alchemy;
-			}
-			if (type == ENUM_FORM_ID::kBOOK)
-			{
-				if (MatchesAny(form, injection_data::book_type_perk_magazine)) return perkmagazine;
-				return other_book;
-			}
-			if (type == ENUM_FORM_ID::kMISC)
-			{
-				if (MatchesAny(form, injection_data::misc_type_bobblehead)) return bobblehead;
-				return other_miscellaneous;
-			}
-			if (type == ENUM_FORM_ID::kWEAP)
-			{
-				if (MatchesAny(form, injection_data::weap_type_grenade)) return grenade;
-				if (MatchesAny(form, injection_data::weap_type_mine)) return mine;
-				return other_weapon;
-			}
-			return 0;
-		};
-
-		auto& probe = *static_cast<ItemTypeProbe*>(opaque);
-		probe.formID = probe.form->formID;
-		probe.itemType = classify(probe.form, probe.type);
-	}
-
-	void BuildItemTypeCache(injection_data::ItemTypeCache& cache)
-	{
-		auto* dataHandler = TESDataHandler::GetSingleton();
-		if (!dataHandler)
-		{
-			return;
-		}
-
-		const auto& alchemyForms = dataHandler->GetFormArray<AlchemyItem>();
-		const auto& bookForms = dataHandler->GetFormArray<TESObjectBOOK>();
-		const auto& miscForms = dataHandler->GetFormArray<TESObjectMISC>();
-		const auto& weaponForms = dataHandler->GetFormArray<TESObjectWEAP>();
-
-		auto& itemTypeCache = cache.types;
-		itemTypeCache.clear();
-		itemTypeCache.reserve(alchemyForms.size() + bookForms.size() + miscForms.size() + weaponForms.size());
-
-		// Catch a bad form ID or a re-raised keyword fault before it can escape
-		// std::call_once. A failed probe stays uncached for the usual per-item check.
-		const auto cacheForms = [&itemTypeCache](const auto& forms, ENUM_FORM_ID type)
-		{
-			for (auto* form : forms)
-			{
-				ItemTypeProbe probe{ form, type };
-				if (form && ExecuteSehCallSafe(&ClassifyItemTypeCall, &probe))
-				{
-					itemTypeCache.insert_or_assign(probe.formID, probe.itemType);
-				}
-			}
-		};
-		cacheForms(alchemyForms, ENUM_FORM_ID::kALCH);
-		cacheForms(bookForms, ENUM_FORM_ID::kBOOK);
-		cacheForms(miscForms, ENUM_FORM_ID::kMISC);
-		cacheForms(weaponForms, ENUM_FORM_ID::kWEAP);
-		cache.ready.store(true);
-	}
-
-	void EnsureItemTypeCache()
-	{
-		const auto cache = injection_data::CurrentItemTypeCache();
-		std::call_once(cache->init, &BuildItemTypeCache, std::ref(*cache));
-	}
-
-	// An edit can replace the cache after EnsureItemTypeCache. Use the live
-	// rules until the next pass has finished building that generation.
-	static std::optional<std::uint32_t> CachedType(TESFormID id)
-	{
-		const auto cache = injection_data::CurrentItemTypeCache();
-		if (!cache->ready.load()) return std::nullopt;
-		const auto it = cache->types.find(id);
-		if (it == cache->types.end()) return std::nullopt;
-		return it->second;
+		// Only plain values cross compute(): MatchesAny may re-raise a keyword
+		// fault under /EHsc. Fetch the live generation again before caching.
+		const auto cached = injection_data::CurrentItemTypes()->Find(group, id, form);
+		if (cached.type) return static_cast<decltype(compute())>(cached.type);
+		const auto type = compute();
+		if (cached.generation) injection_data::CurrentItemTypes()->Store(id, cached.generation, type);
+		return type;
 	}
 
 	ALCH GetALCHType(const TESForm* form)
 	{
-		if (form)
-		{
-			if (const auto type = CachedType(form->formID)) return static_cast<ALCH>(*type);
-		}
-
-		if (MatchesAny(form, injection_data::alch_type_alcohol)) return alcohol;
-		if (MatchesAny(form, injection_data::alch_type_chemistry)) return chemistry;
-		if (MatchesAny(form, injection_data::alch_type_food)) return food;
-		if (MatchesAny(form, injection_data::alch_type_nuka_cola)) return nuka_cola;
-		if (MatchesAny(form, injection_data::alch_type_stimpak)) return stimpak;
-		if (MatchesAny(form, injection_data::alch_type_syringe_ammo)) return syringe_ammo;
-		if (MatchesAny(form, injection_data::alch_type_water)) return water;
-		return other_alchemy;
+		return Classify(form, ItemClass::alchemy, [form] {
+			if (MatchesAny(form, injection_data::alch_type_alcohol)) return alcohol;
+			if (MatchesAny(form, injection_data::alch_type_chemistry)) return chemistry;
+			if (MatchesAny(form, injection_data::alch_type_food)) return food;
+			if (MatchesAny(form, injection_data::alch_type_nuka_cola)) return nuka_cola;
+			if (MatchesAny(form, injection_data::alch_type_stimpak)) return stimpak;
+			if (MatchesAny(form, injection_data::alch_type_syringe_ammo)) return syringe_ammo;
+			if (MatchesAny(form, injection_data::alch_type_water)) return water;
+			return other_alchemy;
+		});
 	}
 
 	BOOK GetBOOKType(const TESForm* form)
 	{
-		if (form)
-		{
-			if (const auto type = CachedType(form->formID)) return static_cast<BOOK>(*type);
-		}
-
-		if (MatchesAny(form, injection_data::book_type_perk_magazine)) return perkmagazine;
-		return other_book;
+		return Classify(form, ItemClass::book, [form] {
+			if (MatchesAny(form, injection_data::book_type_perk_magazine)) return perkmagazine;
+			return other_book;
+		});
 	}
 
 	MISC GetMISCType(const TESForm* form)
 	{
-		if (form)
-		{
-			if (const auto type = CachedType(form->formID)) return static_cast<MISC>(*type);
-		}
-
-		if (MatchesAny(form, injection_data::misc_type_bobblehead)) return bobblehead;
-		return other_miscellaneous;
+		return Classify(form, ItemClass::misc, [form] {
+			if (MatchesAny(form, injection_data::misc_type_bobblehead)) return bobblehead;
+			return other_miscellaneous;
+		});
 	}
 
 	WEAP GetWEAPType(const TESForm* form)
 	{
-		if (form)
-		{
-			if (const auto type = CachedType(form->formID)) return static_cast<WEAP>(*type);
-		}
-
-		if (MatchesAny(form, injection_data::weap_type_grenade)) return grenade;
-		if (MatchesAny(form, injection_data::weap_type_mine)) return mine;
-		return other_weapon;
+		return Classify(form, ItemClass::weapon, [form] {
+			if (MatchesAny(form, injection_data::weap_type_grenade)) return grenade;
+			if (MatchesAny(form, injection_data::weap_type_mine)) return mine;
+			return other_weapon;
+		});
 	}
 }

@@ -767,7 +767,6 @@ namespace papyrus_lootman
 			return 0;
 		}
 
-		EnsureItemTypeCache();
 		const auto props = PropertiesSnapshot::Capture();
 		const auto enabledFormTypeMask = static_cast<std::uint32_t>(
 			properties::GetInt(properties::enabled_looting_form_type_mask, 0));

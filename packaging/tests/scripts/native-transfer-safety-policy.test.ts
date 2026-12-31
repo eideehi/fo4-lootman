@@ -177,16 +177,19 @@ describe("native transfer safety policy", () => {
 		expect(body.indexOf("CollectFromCells(")).toBeGreaterThan(check);
 	});
 
-	it("isolates form ID and keyword faults before inserting each item type in the once-only cache", () => {
-		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_item_classification.cpp");
-		const probe = code(source.slice(source.indexOf("void ClassifyItemTypeCall("), source.indexOf("void BuildItemTypeCache(")));
-		expect(probe).toContain("probe.formID = probe.form->formID; probe.itemType = classify(probe.form, probe.type);");
-		const build = code(source.slice(source.indexOf("void BuildItemTypeCache("), source.indexOf("void EnsureItemTypeCache(")));
-		expect(build).toContain(
-			"for (auto* form : forms) { ItemTypeProbe probe{ form, type }; if (form && ExecuteSehCallSafe(&ClassifyItemTypeCall, &probe)) { itemTypeCache.insert_or_assign(probe.formID, probe.itemType); } }",
-		);
-		expect(build).not.toContain("form->");
-		expect(build.match(/cacheForms\(\w+Forms, ENUM_FORM_ID::k\w+\);/g)).toHaveLength(4);
+	it("indexes static forms once and caches only completed per-item classifications", () => {
+		const source = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_item_classification.cpp"));
+		const data = code(readWorkspaceFile("commonlibf4-plugin/src/injection_data.cpp"));
+		const classify = source.slice(source.indexOf("static auto Classify("), source.indexOf("ALCH GetALCHType("));
+		expect(source).toContain("if (form && papyrus_lootman::TryReadFormIDSafe(form, id, fault)) cache.Register(group, id, form);");
+		expect(source.match(/index\(data->GetFormArray</g)).toHaveLength(4);
+		expect(data.match(/IndexItemTypes\(/g)).toHaveLength(1);
+		expect(data.slice(data.indexOf("void LoadInjectionData("))).toContain("IndexItemTypes(next->itemTypes);");
+		expect(data).toContain("next->itemTypes.Invalidate(path);");
+		expect(classify).toContain("if (!TryReadFormIDSafe(form, id, fault)) RaiseMatchProbeException(fault);");
+		expect(classify).toContain("const auto cached = injection_data::CurrentItemTypes()->Find(group, id, form);");
+		expect(classify).toContain("const auto type = compute(); if (cached.generation) injection_data::CurrentItemTypes()->Store(id, cached.generation, type);");
+		expect(classify).not.toContain("GetFormArray");
 	});
 
 	it("suppresses a failed notification match and avoids preparing names without filters", () => {

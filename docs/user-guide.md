@@ -128,9 +128,16 @@ LootMan includes MCM utility actions for item movement and scrapping:
 - Scrap Items scraps all items or selected weapon, apparel, or junk categories
   from the selected player, LootMan, or nearby workshop inventory.
 
-Moving or scrapping the player's items keeps one copy of each favorite or
-equipped weapon and apparel item. Favorite or equipped consumables, grenades,
-and mines stay completely.
+Move Items and Scrap Items leave quest items in your inventory even when
+you list them under **Allow quest items**. That setting still lets LootMan
+collect and deliver eligible quest items.
+
+For favorite or equipped weapons and apparel, both utilities keep the
+marked copy. Spare copies can move or be scrapped, even with identical mods.
+Move Items keeps the entire favorite or equipped stack of consumables,
+ammunition, grenades, Molotovs and mines. The game determines which weapons
+are thrown. Changing the grenade or mine loot filters won't change how many
+you keep.
 
 After loading a save, give LootMan a few seconds to initialize before
 starting a utility. Choose different inventories for the source and destination
@@ -806,7 +813,7 @@ Supported paths:
 | `/include/activation-block` | Forms or keywords | Allows listed activation-blocked or activation-ignored objects through that special protection. |
 | `/include/activator` | Forms or keywords | Allows listed activator objects to be considered for looting. |
 | `/include/featured-item` | Forms or keywords | Allows listed featured items through the featured-item protection. |
-| `/include/quest-item` | Forms or keywords | Allows listed quest items or quest-flagged world objects through the quest-item protection. |
+| `/include/quest-item` | Forms or keywords | Allows matching quest items and quest-flagged world objects through the quest check for collection and delivery. Quest items in the player's inventory remain protected from moving and scrapping. |
 | `/include/unique-item` | Forms or keywords | Allows listed unique items through the unique-item protection. |
 | `/include/legendary-only-exception` | Forms or keywords | When the `Always Looting Clothing` option is on and `Legendary Only` is on, allows matching `ARMO` (clothing-like apparel) to be looted even though it is not legendary. Applies to `ARMO` only; weapons keep the `Always Looting Explosives` exception. Every other filter still applies. Accepts `"$list:<name>"` references. |
 | `/exclude/form` | Forms | Prevents listed forms from being looted. |

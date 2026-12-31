@@ -359,7 +359,6 @@ namespace papyrus_lootman
 	// logs, so a crafted value cannot inject CR/LF record splits or forged key=value tokens.
 	std::string SanitizeDiagnosticText(const std::string& value);
 	std::string SanitizeDiagnosticText(const char* value);
-	void EnsureItemTypeCache();
 	ALCH GetALCHType(const RE::TESForm* form);
 	BOOK GetBOOKType(const RE::TESForm* form);
 	MISC GetMISCType(const RE::TESForm* form);

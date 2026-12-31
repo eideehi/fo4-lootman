@@ -123,7 +123,8 @@ describe("native SEH snapshot ownership policy", () => {
 
 		expect(safeMatch).toContain("outMatched = MatchesAnyCached(form, key, cache);");
 		expect(safeMatch).toContain("__except (SehFilterRecoverable(GetExceptionCode()))");
-		expect(directTransfer.match(/TryMatchesAnyCachedSafe\(/g)).toHaveLength(2);
+		// Only non-player deliveries consult the quest exception.
+		expect(directTransfer.match(/TryMatchesAnyCachedSafe\(/g)).toHaveLength(1);
 		expect(directTransfer).not.toContain("!MatchesAnyCached(form, injection_data::include_quest_item");
 	});
 

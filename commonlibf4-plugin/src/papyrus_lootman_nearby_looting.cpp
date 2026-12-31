@@ -226,7 +226,6 @@ namespace papyrus_lootman
 			return result;
 		}
 
-		EnsureItemTypeCache();
 		auto propsSnapshot = PropertiesSnapshot::Capture();
 		auto origin = ref->GetPosition();
 		auto lootingRange = std::clamp(properties::GetFloat(properties::looting_range), 0.0f, 200.0f);
@@ -678,7 +677,6 @@ namespace papyrus_lootman
 			return result;
 		}
 
-		EnsureItemTypeCache();
 		std::sort(
 			buffer.begin(),
 			buffer.end(),

@@ -67,11 +67,27 @@ describe("native inventory stack traversal policy", () => {
 		const usedUp = between(player, "bool ShouldProtectFull", "std::int32_t GetPlayerTransferProtectedStackCount(");
 		expect(usedUp).toContain("if (formType == ENUM_FORM_ID::kALCH || formType == ENUM_FORM_ID::kAMMO) { return true; }");
 		expect(usedUp).toContain("if (formType != ENUM_FORM_ID::kWEAP) { return false; }");
-		expect(usedUp).toContain("return weaponType == WEAP::grenade || weaponType == WEAP::mine;");
+		expect(usedUp).toContain("const auto type = weapon->weaponData.type.get(); return type == WEAPON_TYPE::kGrenade || type == WEAPON_TYPE::kMine;");
+		expect(usedUp).not.toMatch(/IsThrownWeapon\(|\.any\(/);
+		expect(player).not.toContain("GetWEAPType(");
 
 		const wholeStack = between(player, "std::int32_t GetPlayerTransferProtectedStackCount(", "bool TryGetPlayerTransferProtectedStackCountSafe(");
 		expect(wholeStack).toContain("const bool favoriteStackUnknown = formIsFavorite && !hasFavoriteStack;");
 		expect(wholeStack).toContain("if (ownerIsPlayer && (protectedCount > 0 || favoriteStackUnknown) && ShouldProtectFullTransferStack(form)) { protectedCount = stackInfo.totalCount; }");
+	});
+
+	it("leaves quest stacks with the player even when the same form is allowed for looting", () => {
+		const bulk = between(direct, "if (sourceIsPlayer) {", "itemRequests.push_back(");
+		const single = between(transfer, "if (src->IsPlayerRef()) {", "requests.push_back(");
+		expect(bulk).toContain("TryGetInventoryStackInfoSafe(*currentStack, modBuffer, requestInfoFlags, stackInfo)");
+		expect(single).toContain("TryGetInventoryStackInfoSafe(*currentStack, modBuffer, inventory_info_quest, stackInfo)");
+		for (const move of [bulk, single]) {
+			expect(move).toMatch(/if \(stackInfo\.questItem \|\| (?:stackInfo\.dropped \|\| )?stackInfo\.totalCount <= 0\) \{ continue; \}/);
+			expect(move).not.toContain("include_quest_item");
+		}
+		expect(direct.slice(direct.indexOf("itemRequests.push_back("))).toContain("injection_data::include_quest_item");
+		expect(validation).toContain("info.questItem && !MatchesAnyCached(form, injection_data::include_quest_item, matchCache)");
+		expect(scrap.match(/stackInfo\.questItem\) \{ continue; \}/g)).toHaveLength(2);
 	});
 
 	it("requires complete protection flags in both inventory scans", () => {
@@ -107,7 +123,7 @@ describe("native inventory stack traversal policy", () => {
 		const capacity = between(access, "bool LootCapacityContext::CanAcceptAny()", "bool LootCapacityContext::CanAccept(");
 		expect(capacity).toContain("return !enabled || (valid && projectedWeight <= limit);");
 		expect(direct).toContain("if (capacity && !capacity->CanAcceptAny()) { return 0; }");
-		expect(direct.indexOf("!capacity->CanAcceptAny()")).toBeLessThan(direct.indexOf("EnsureItemTypeCache();"));
+		expect(direct.indexOf("!capacity->CanAcceptAny()")).toBeLessThan(direct.indexOf("auto inventoryList = src->inventoryList;"));
 		expect(validation).toContain("if (lootableInventoryItemType == 0) return false;");
 		for (const source of [direct, lootable]) {
 			expect(source).toContain("itemType == 0 || itemType > all_item) { return 0; }");

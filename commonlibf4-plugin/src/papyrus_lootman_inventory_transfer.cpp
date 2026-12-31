@@ -228,7 +228,6 @@ namespace papyrus_lootman
 		{
 			return 0;
 		}
-		EnsureItemTypeCache();
 
 		auto inventoryList = src->inventoryList;
 		if (!inventoryList)
@@ -328,24 +327,12 @@ namespace papyrus_lootman
 							continue;
 						}
 
-						bool includedQuestItem = false;
-						if ((stackInfo.questItem &&
-							 (!TryMatchesAnyCachedSafe(
-								  form,
-								  injection_data::include_quest_item,
-								  &matchCache,
-								  includedQuestItem) ||
-							  !includedQuestItem)) ||
-							stackInfo.dropped ||
-							stackInfo.totalCount <= 0)
+						// Permission to loot a quest item never permits taking it from the player.
+						if (stackInfo.questItem || stackInfo.dropped || stackInfo.totalCount <= 0)
 						{
 							continue;
 						}
 
-						// Transfer protection classifies the WEAP subtype, which can re-raise a
-						// recoverable match-probe fault. Catch it inside the helper's own SEH frame
-						// so the fault cannot unwind past this scope's ReadLockGuard, and fail closed
-						// by skipping the suspect stack instead of moving it unprotected.
 						std::int32_t protectedCount = 0;
 						if (!TryGetPlayerTransferProtectedStackCountSafe(
 								form,
@@ -612,7 +599,6 @@ namespace papyrus_lootman
 		{
 			return 0;
 		}
-		EnsureItemTypeCache();
 
 		auto inventoryList = src->inventoryList;
 		if (!inventoryList)
@@ -1079,9 +1065,6 @@ namespace papyrus_lootman
 		{
 			return;
 		}
-		// Single-item moves still need WEAP subtype classification for transfer
-		// protection.
-		EnsureItemTypeCache();
 
 		std::vector<InventoryFormTransferRequest> requests;
 		if (src->IsPlayerRef())
@@ -1126,22 +1109,18 @@ namespace papyrus_lootman
 						++stackIndex;
 
 						InventoryItemInfo stackInfo{};
-						if (!TryGetInventoryStackInfoSafe(*currentStack, modBuffer, inventory_info_basic, stackInfo))
+						if (!TryGetInventoryStackInfoSafe(*currentStack, modBuffer, inventory_info_quest, stackInfo))
 						{
 							REX::WARN(
 								"source=native component=inventory_transfer event=stack_skipped reason=stack_info_exception operation=move_inventory_item item={:08X}",
 								FormIDForLog(object));
 							continue;
 						}
-						if (stackInfo.totalCount <= 0)
+						if (stackInfo.questItem || stackInfo.totalCount <= 0)
 						{
 							continue;
 						}
 
-						// Transfer protection classifies the WEAP subtype, which can re-raise a
-						// recoverable match-probe fault. Catch it inside the helper's own SEH frame
-						// so the fault cannot unwind past this scope's ReadLockGuard, and fail closed
-						// by skipping the suspect stack instead of moving it unprotected.
 						std::int32_t protectedCount = 0;
 						if (!TryGetPlayerTransferProtectedStackCountSafe(
 								object,

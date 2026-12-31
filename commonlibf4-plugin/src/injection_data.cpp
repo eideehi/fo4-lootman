@@ -2,6 +2,7 @@
 #include "injection_data.h"
 #include "utility.h"
 
+#include <atomic>
 #include <cctype>
 #include <memory>
 #include <string_view>
@@ -48,8 +49,7 @@ namespace injection_data
 	// before form/keyword resolution, so LoadInjectionData only ever sees concrete identifiers.
 	std::unordered_map<std::string, std::unordered_set<std::string>> lists;
 
-	// Readers retain their snapshot across a holotape edit. Only classification
-	// edits start a new cache, so an older in-flight build cannot repopulate it.
+	// Readers retain their snapshot across a holotape edit.
 	struct ResolvedData
 	{
 		std::unordered_map<Key, std::unordered_set<Value>> data;
@@ -59,7 +59,7 @@ namespace injection_data
 		std::unordered_map<Key, std::unordered_set<RE::TESFormID>> formIDSetByKey;
 		std::uint32_t notifyCategoryMask{};
 		bool notifyLegendaryEquipment{};
-		std::shared_ptr<ItemTypeCache> itemTypes = std::make_shared<ItemTypeCache>();
+		ItemTypeCache<RE::TESForm> itemTypes;
 	};
 
 	std::atomic<std::shared_ptr<const ResolvedData>> resolvedData{ std::make_shared<const ResolvedData>() };
@@ -74,9 +74,10 @@ namespace injection_data
 		resolvedData.store(std::move(next));
 	}
 
-	std::shared_ptr<ItemTypeCache> CurrentItemTypeCache()
+	std::shared_ptr<const ItemTypeCache<RE::TESForm>> CurrentItemTypes()
 	{
-		return CurrentResolvedData()->itemTypes;
+		const auto snapshot = CurrentResolvedData();
+		return { snapshot, &snapshot->itemTypes };
 	}
 
 	std::filesystem::path holotapeFile;
@@ -806,9 +807,7 @@ namespace injection_data
 					const auto target = lookup(id);
 					if (target.form) AddTarget(*next, info, target);
 				}
-				if (path.starts_with("/alch-type/") || path.starts_with("/book-type/") ||
-					path.starts_with("/misc-type/") || path.starts_with("/weap-type/"))
-					next->itemTypes = std::make_shared<ItemTypeCache>();
+				next->itemTypes.Invalidate(path);
 				break;
 			}
 		}
@@ -820,6 +819,7 @@ namespace injection_data
 		REX::DEBUG("source=native component=injection_data event=load_started");
 		ApplyHolotapeRules();
 		auto next = std::make_shared<ResolvedData>();
+		IndexItemTypes(next->itemTypes);
 		next->notifyCategoryMask = notifyCategoryMask;
 		next->notifyLegendaryEquipment = notifyLegendaryEquipment;
 		for (const auto& info : info_list)

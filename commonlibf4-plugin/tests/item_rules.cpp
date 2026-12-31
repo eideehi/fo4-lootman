@@ -1,10 +1,50 @@
 // Run in an empty temporary directory with C++23 and the plugin's nlohmann/json headers.
 #include "../src/item_rules.h"
+#include "../src/item_type_cache.h"
 #include <cassert>
 #include <memory>
 
 namespace
 {
+	void CheckClassificationCache()
+	{
+		using injection_data::ItemClass;
+		injection_data::ItemTypeCache<int> before;
+		int book{}, weapon{}, dynamic{}, other{};
+		before.Register(ItemClass::book, 1, &book);
+		before.Register(ItemClass::weapon, 2, &weapon);
+		before.Register(ItemClass::weapon, 0xFF000001, &dynamic);
+		assert(!before.Find(ItemClass::weapon, 0xFF000001, &dynamic).generation);
+		assert(!before.Find(ItemClass::book, 3, &other).generation);
+		assert(!before.Find(ItemClass::book, 1, &other).generation);
+		assert(!before.Find(ItemClass::weapon, 1, &book).generation);
+
+		const auto first = before.Find(ItemClass::book, 1, &book);
+		const auto second = before.Find(ItemClass::weapon, 2, &weapon);
+		assert(first.generation && !first.type && second.generation && !second.type);
+		before.Store(1, first.generation, 1);
+		before.Store(2, second.generation, 2);
+		auto edited = before;
+		edited.Invalidate("/exclude/form");
+		assert(edited.Find(ItemClass::book, 1, &book).type == 1);
+		edited.Invalidate("/book-type/perk-magazine");
+		const auto pending = edited.Find(ItemClass::book, 1, &book);
+		assert(pending.generation != first.generation && !pending.type);
+		assert(before.Find(ItemClass::book, 1, &book).type == 1);
+		assert(edited.Find(ItemClass::weapon, 2, &weapon).type == 2);
+
+		// A reader started before publication completes after the new reader.
+		edited.Store(1, first.generation, 1);
+		assert(!edited.Find(ItemClass::book, 1, &book).type);
+		edited.Store(1, pending.generation, 2);
+		before.Store(1, first.generation, 1);
+		edited.Store(1, pending.generation, 1);
+		assert(edited.Find(ItemClass::book, 1, &book).type == 2);
+		edited.Invalidate("/weap-type/grenade");
+		assert(!edited.Find(ItemClass::weapon, 2, &weapon).type);
+		assert(edited.Find(ItemClass::book, 1, &book).type == 2);
+	}
+
 	template<class Operation>
 	bool Rejected(Operation op)
 	{
@@ -19,6 +59,7 @@ namespace
 
 int main()
 {
+	CheckClassificationCache();
 	using namespace item_rules;
 	const auto file = std::filesystem::path("Holotape") / "rules.json";
 	assert(!std::filesystem::exists(file.parent_path()));
