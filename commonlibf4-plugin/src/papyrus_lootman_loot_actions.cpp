@@ -36,9 +36,13 @@ namespace papyrus_lootman
 		{
 			TBO_InstanceData* instance = nullptr;
 			if (!TryReadEngineData([&] { instance = GetInstanceData(ref); }) ||
-				!TryGetItemUnitWeightSafe(object, instance, unitWeight) ||
-				!capacity->CanAccept(unitWeight, worldCount, acceptedWeight))
+				!TryGetItemUnitWeightSafe(object, instance, unitWeight))
 			{
+				return false;
+			}
+			if (!capacity->CanAccept(unitWeight, worldCount, acceptedWeight))
+			{
+				recent_loot::SkipSource{ historyEpoch, ref, object }.Record(object, recent_loot::SkipReason::weight);
 				return false;
 			}
 		}
@@ -170,9 +174,13 @@ namespace papyrus_lootman
 		{
 			TBO_InstanceData* instance = nullptr;
 			if (!TryReadEngineData([&] { instance = GetInstanceData(ref); }) ||
-				!TryGetItemUnitWeightSafe(object, instance, unitWeight) ||
-				!capacity->CanAccept(unitWeight, worldCount, acceptedWeight))
+				!TryGetItemUnitWeightSafe(object, instance, unitWeight))
 			{
+				return false;
+			}
+			if (!capacity->CanAccept(unitWeight, worldCount, acceptedWeight))
+			{
+				recent_loot::SkipSource{ historyEpoch, ref, object }.Record(object, recent_loot::SkipReason::weight);
 				return false;
 			}
 		}
@@ -368,6 +376,7 @@ namespace papyrus_lootman
 			}
 			if (!capacity->CanAccept(unitWeight, 1, acceptedWeight))
 			{
+				recent_loot::SkipSource{ historyEpoch, ref, baseObject }.Record(expectedItem, recent_loot::SkipReason::weight);
 				if (log_settings::ShouldLog(static_cast<std::int32_t>(spdlog::level::debug)))
 				{
 					REX::DEBUG(

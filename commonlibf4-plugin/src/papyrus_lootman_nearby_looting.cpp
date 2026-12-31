@@ -730,6 +730,7 @@ namespace papyrus_lootman
 			{
 				continue;
 			}
+			matchCache.skipSource = { historyEpoch, ref, baseForm };
 			auto activationPolicy = ActivationPolicy::kPlainActivator;
 			if (actualFormType == ENUM_FORM_ID::kACTI || actualFormType == ENUM_FORM_ID::kFLOR)
 			{
@@ -760,6 +761,7 @@ namespace papyrus_lootman
 				// so the nearest few of them starve every other container. Skip it ahead of the
 				// validity gates and markProcessed. The skip is safe because the container is
 				// checked again every pass, so pins picked up later still open it.
+				recent_loot::SkipReason reason{};
 				if (IsReferenceLockedForLooting(ref) &&
 				    !CanUnlockContainerForLootingNow(
 						ref,
@@ -770,8 +772,10 @@ namespace papyrus_lootman
 						locksmith02,
 						locksmith03,
 						locksmith04,
-						unlockLockedContainer))
+						unlockLockedContainer,
+						reason))
 				{
+					matchCache.skipSource.Record(baseForm, reason);
 					continue;
 				}
 			}

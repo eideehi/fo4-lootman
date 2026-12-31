@@ -5,6 +5,7 @@ package {
         public static const COLUMNS:int = 14;
         public static const MAX_QUERY:int = 64;
         public var label:String;
+        public var skipped:Boolean;
         public var entries:Array = [];
         public var loading:Boolean = true;
         public var editing:Boolean = false;
@@ -29,6 +30,7 @@ package {
         public function RecentLoot(entry:Object, translate:Function) {
             local = translate;
             label = entry.label;
+            skipped = Boolean(entry.skipped);
             categories = entry.categories;
             message(local("Reading history…", "履歴を読み込み中…"));
         }
@@ -40,18 +42,32 @@ package {
         public function receive(records:Array):void {
             loading = false;
             for each (var record:String in records) {
-                // Only the two numeric prefixes are delimited. A name may itself contain colons.
+                // Two prefixes, followed by a name which may itself contain colons.
                 var first:int = record.indexOf(":");
                 var second:int = record.indexOf(":", first + 1);
                 if (first <= 0 || second <= first + 1) continue;
-                var mask:int = int(record.substring(0, first));
-                var count:int = int(record.substring(first + 1, second));
+                var code:int = int(record.substring(0, first));
+                var detail:String = record.substring(first + 1, second);
                 var name:String = record.substr(second + 1);
-                if (!name || count <= 0) continue;
                 var kind:int = 1;
-                while (kind < categories.length - 1 && (1 << (kind - 1)) != mask) kind++;
-                var title:String = name + "(" + count + ")";
-                items.push({type:"loot", label:title, help:title, name:name, key:KanaSearch.fold(name), spelling:name.toLowerCase(),
+                var title:String;
+                var help:String;
+                if (skipped) {
+                    kind = code;
+                    if (kind <= 0 || kind >= categories.length) continue;
+                    var split:int = name.indexOf("\n");
+                    var context:String = split < 0 ? "" : name.substr(split + 1);
+                    if (split >= 0) name = name.substring(0, split);
+                    title = name;
+                    help = "#" + detail + (context ? "  /  " + context : "") + "  /  " + name;
+                } else {
+                    if (int(detail) <= 0) continue;
+                    while (kind < categories.length - 1 && (1 << (kind - 1)) != code) kind++;
+                    title = name + "(" + detail + ")";
+                    help = title;
+                }
+                if (!name) continue;
+                items.push({type:"loot", label:title, help:help, name:name, key:KanaSearch.fold(name), spelling:name.toLowerCase(),
                     kind:kind, value:categories[kind]});
             }
             rebuild();
@@ -210,8 +226,11 @@ package {
                 ];
             } else {
                 entries = [
-                    {type:"category", label:local("Category", "カテゴリ"), value:categories[category],
-                        options:categories, help:local("Filter the last 100 item types collected since loading.",
+                    {type:"category", label:skipped ? local("Reason", "理由") : local("Category", "カテゴリ"), value:categories[category],
+                        options:categories, help:skipped
+                            ? local("Filter by reason. The source ID appears below. Items may have been collected since.",
+                                "理由で絞り込みます。各行の下に取得元のIDを表示します。後から取得したものも残ります。")
+                            : local("Filter the last 100 item types collected since loading.",
                             "ロード後に収集した直近100種類をカテゴリで絞り込みます。")},
                     {type:"search", label:local("Search by name", "名前で検索"),
                         value:query || local("Search", "検索"), help:query || tip}
@@ -243,6 +262,7 @@ package {
                 }
             } else if (matches == 0) {
                 entries.push({type:"message", label:items.length ? local("No matches", "一致するアイテムがありません")
+                    : skipped ? local("Nothing skipped yet", "まだ未取得の記録はありません")
                     : local("No items collected yet", "まだ収集したアイテムはありません"), help:""});
             }
         }

@@ -425,7 +425,33 @@ of that item starts a new total with the quantity picked up. The list excludes
 deliveries, manual transfers and asynchronous activations whose contents
 LootMan cannot identify.
 
-Use left or right on **Category** to narrow the list. Open **Search by name**
+#### Recently skipped
+
+Open **System → Recently skipped** to review up to 100 items and containers
+that LootMan skipped since loading. Select a row to see the source reference
+ID and, for inventory items, the source name. The list uses base item names.
+The same item in two containers has two rows. Seeing the same item at the
+same source again only updates the row when the reason changes. Picking it
+up later leaves the record in the history.
+
+Use left or right on **Reason** to filter the list.
+
+| Reason | What happened |
+| --- | --- |
+| Excluded | An exclusion matched the form or a keyword. Open sealed Vault 111, 114, 118 and 88 suit packages by hand to receive the wearable suits. |
+| Short on pins | Neither the player nor the available workshop could cover the full cost on its own. |
+| Locked | Automatic unlocking was off or the lock could not be opened, for example because a key or a higher Locksmith rank was required. |
+| Quest item | LootMan left an item protected by a quest flag in place. |
+| Weight limit | Adding the item or stack would have exceeded the carry limit. |
+
+Only candidates checked during a scan can appear. Disabled categories,
+unexamined contents of locked containers and passes skipped entirely because
+of the carry limit do not generate individual entries.
+
+#### Searching either history
+
+Use **Category** in the collection history or **Reason** in the skipped
+history to narrow the list. Open **Search by name**
 and start typing part of a name in the field at the top. The count updates as
 you type. Press **Backspace** to erase a character or **Delete** to clear the
 field. **Show results** and **Cancel** stay at the bottom as you scroll.

@@ -232,6 +232,7 @@ namespace papyrus_lootman
 		}
 		if (excludedByKeyword)
 		{
+			if (matchCache) matchCache->skipSource.Record(form, recent_loot::SkipReason::excluded);
 			return false;
 		}
 
@@ -251,6 +252,7 @@ namespace papyrus_lootman
 			if (IsQuestItem(ref->extraList.get()) &&
 			    !MatchesAnyCached(form, injection_data::include_quest_item, matchCache))
 			{
+				if (matchCache) matchCache->skipSource.Record(form, recent_loot::SkipReason::quest);
 				return false;
 			}
 		}
@@ -331,6 +333,7 @@ namespace papyrus_lootman
 			const auto excludedForms = injection_data::GetFormIDSet(injection_data::exclude_form);
 			if (excludedForms->find(formID) != excludedForms->end())
 			{
+				if (matchCache) matchCache->skipSource.Record(form, recent_loot::SkipReason::excluded);
 				return false;
 			}
 		}
@@ -356,6 +359,7 @@ namespace papyrus_lootman
 		}
 		if (excludedByKeyword)
 		{
+			if (matchCache) matchCache->skipSource.Record(form, recent_loot::SkipReason::excluded);
 			return false;
 		}
 
@@ -440,7 +444,11 @@ namespace papyrus_lootman
 		if (info.dropped) return false;
 		if (info.featured && !info.legendary &&
 		    !MatchesAnyCached(form, injection_data::include_featured_item, matchCache)) return false;
-		if (info.questItem && !MatchesAnyCached(form, injection_data::include_quest_item, matchCache)) return false;
+		if (info.questItem && !MatchesAnyCached(form, injection_data::include_quest_item, matchCache))
+		{
+			if (matchCache) matchCache->skipSource.Record(form, recent_loot::SkipReason::quest);
+			return false;
+		}
 		// Same rule as the world path's final gate in IsValidObject, applied to inventory items: an object
 		// with no name is hidden from the player's inventory UI, so moving it into the player's pack hands
 		// over something that can never be seen, equipped or dropped again. The two are not semantically

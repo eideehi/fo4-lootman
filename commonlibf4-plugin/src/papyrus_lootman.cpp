@@ -56,6 +56,8 @@ namespace papyrus_lootman
 			&LootNearbyEnabledReferences, false, false);
 		vm->BindNativeMethod("LTMN2:LootMan"sv, "GetRecentLootItems"sv,
 			&recent_loot::GetRecentLootItems, false, false);
+		vm->BindNativeMethod("LTMN2:LootMan"sv, "GetRecentSkippedItems"sv,
+			&recent_loot::GetRecentSkippedItems, false, false);
 		vm->BindNativeMethod("LTMN2:LootMan"sv, "StartJapaneseSearch"sv,
 			&japanese_search::Start, false, false);
 		vm->BindNativeMethod("LTMN2:LootMan"sv, "PollJapaneseSearch"sv,

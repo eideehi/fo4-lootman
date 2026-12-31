@@ -79,8 +79,25 @@ describe("holotape configuration", () => {
 		}
 		const read = system.split("Function HolotapeHistory(")[1].split("EndFunction")[0];
 		expect(read).toContain("LTMN2:LootMan.GetRecentLootItems()");
+		expect(read).toContain("LTMN2:LootMan.GetRecentSkippedItems()");
 		expect(read).not.toMatch(/holotapeLastRequest|ApplyHolotapeRequest|WriteHolotapeSetting/);
 		expect(movie).toContain("view != historyView");
+	});
+
+	it("maps skipped item reasons in both languages and keeps the two searches separate", () => {
+		const reasons = {
+			ja: ["すべて", "除外対象", "ロックピック不足", "施錠中", "クエスト用", "重量制限"],
+			en: ["All", "Excluded", "Short on pins", "Locked", "Quest item", "Weight limit"],
+		};
+		for (const lang of ["ja", "en"] as const) {
+			const histories = catalog(lang).groups[5].entries.filter(row => row.type === "history");
+			expect(histories).toHaveLength(2);
+			expect(histories[1]).toMatchObject({ skipped: true, categories: reasons[lang] });
+			expect(histories[1]).not.toHaveProperty("id");
+		}
+		expect(movie).toContain('"LTMN_ConfigHistory", ltSession, ++historyView, int(history.skipped)');
+		expect(movie).toContain('"LTMN_ConfigJapanese", ltSession, historyView, 0, "", int(history.skipped)');
+		expect(system).toContain("StartJapaneseSearch(kana, skipped == 1)");
 	});
 
 	it("keeps Japanese conversion optional and scoped to the active search", () => {

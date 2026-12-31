@@ -537,7 +537,11 @@ Before opening the Pip-Boy for the first time, the quest allows five seconds
 for the first area scan to pick up nearby items. It then records the starting
 inventory and places two pencils and one purified water nearby.
 It starts the product's automatic looting timer twice and checks each
-delivery to the LootMan inventory. The ninth play checks the increase of two
+delivery to the LootMan inventory. It also scans two sealed Vault 111
+packages (one loose and one inside a safe) and a locked safe without pins.
+The ninth play checks the reason filter and searches for `新品` to verify
+that the two packages appear once each after repeated scans. It switches
+to collected items and checks the increase of two
 pencils on one row and one purified water on another. It filters by category
 and searches for a character in the pencil's name. It reopens the search,
 checks focus and both fixed buttons, types `enpitsu` to produce `えんぴつ`
@@ -586,7 +590,7 @@ quest intercepts a second move request and sends a positive acknowledgment
 after the timeout. The movie must refuse it and stop showing progress.
 
 Require nine distinct positive session IDs, nine successful returns to the
-inventory, all 89 checks and a single PASS on a Japanese Windows host with
+inventory, all 94 checks and a single PASS on a Japanese Windows host with
 Microsoft Japanese IME available. The three `history_kanji_*` cases cover
 `じらい` to `地雷` on Space, restoring the reading on the second Space, and
 finding purified water by `みず`. Without Japanese conversion the kanji

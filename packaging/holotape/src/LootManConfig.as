@@ -560,7 +560,7 @@ package {
             conversion = {request:++japaneseSerial, source:source, prefix:source.substring(0, start),
                 deadline:getTimer() + 4500};
             this["f4se"].SendExternalEvent("LTMN_ConfigJapanese", ltSession, historyView,
-                conversion.request, source.substr(start));
+                conversion.request, source.substr(start), int(history.skipped));
             return true;
         }
 
@@ -572,7 +572,7 @@ package {
             group = history;
             loadRows();
             historyDeadline = getTimer() + READY_WAIT_MS;
-            this["f4se"].SendExternalEvent("LTMN_ConfigHistory", ltSession, ++historyView);
+            this["f4se"].SendExternalEvent("LTMN_ConfigHistory", ltSession, ++historyView, int(history.skipped));
         }
 
         private function showSearch(row:int):void {
@@ -1075,7 +1075,8 @@ package {
             if (history && !history.loading) {
                 var term:String = history.editing ? "" : history.query;
                 return (term ? term.substr(-11) + "   " : "") + history.matches
-                    + local(history.matches == 1 ? " type" : " types", " 種類");
+                    + (history.skipped ? local(history.matches == 1 ? " entry" : " entries", " 件")
+                        : local(history.matches == 1 ? " type" : " types", " 種類"));
             }
             if (resetItems) return local("Resetting ", "初期化中 ") + resetDone + "/" + resetItems.length;
             if (notice) return notice;
@@ -2455,7 +2456,7 @@ package {
                     showSearch(0);
                     if (HoloCatalog.JA && !history.readingsRequested) {
                         history.readingsRequested = true;
-                        this["f4se"].SendExternalEvent("LTMN_ConfigJapanese", ltSession, historyView, 0, "");
+                        this["f4se"].SendExternalEvent("LTMN_ConfigJapanese", ltSession, historyView, 0, "", int(history.skipped));
                     }
                     break;
                 case "inputMode":

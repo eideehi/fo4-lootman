@@ -274,7 +274,7 @@ describe("native transfer safety policy", () => {
 		expect(gateEnd).toBeLessThan(body.indexOf("TryIsValidFormSafe("));
 		const gate = code(body.slice(gateStart, gateEnd));
 		expect(gate).toContain(
-			"if (IsReferenceLockedForLooting(ref) && !CanUnlockContainerForLootingNow( ref, player, workshop, bobbyPin, locksmith01, locksmith02, locksmith03, locksmith04, unlockLockedContainer)) { continue; }",
+			"if (IsReferenceLockedForLooting(ref) && !CanUnlockContainerForLootingNow( ref, player, workshop, bobbyPin, locksmith01, locksmith02, locksmith03, locksmith04, unlockLockedContainer, reason)) { matchCache.skipSource.Record(baseForm, reason); continue; }",
 		);
 		expect(gate).not.toContain("markProcessed");
 	});
@@ -294,20 +294,24 @@ describe("native transfer safety policy", () => {
 		expect(predicate).toBe(
 			[
 				"bool CanUnlockContainerForLootingNow( TESObjectREFR* ref, TESObjectREFR* playerRef, TESObjectREFR* workshopRef, TESForm* bobbyPinForm,",
-				"BGSPerk* locksmith01, BGSPerk* locksmith02, BGSPerk* locksmith03, BGSPerk* locksmith04, bool unlockLockedContainer) {",
+				"BGSPerk* locksmith01, BGSPerk* locksmith02, BGSPerk* locksmith03, BGSPerk* locksmith04, bool unlockLockedContainer, recent_loot::SkipReason& reason) {",
+				"reason = recent_loot::SkipReason::locked;",
 				"auto* player = playerRef ? playerRef->As<Actor>() : nullptr;",
 				"REFR_LOCK* lock = nullptr;",
 				"const auto consumeCount = GetUnlockBobbyPinCost( ref, player, locksmith01, locksmith02, locksmith03, locksmith04, unlockLockedContainer, lock);",
 				"if (consumeCount < 0) { return false; }",
 				"if (consumeCount == 0) { return true; }",
 				"auto* bobbyPin = bobbyPinForm ? bobbyPinForm->As<TESBoundObject>() : nullptr;",
-				"return FindBobbyPinSource(playerRef, workshopRef, bobbyPin, consumeCount) != nullptr;",
+				"bool countsKnown = false;",
+				"if (FindBobbyPinSource(playerRef, workshopRef, bobbyPin, consumeCount, &countsKnown)) return true;",
+				"if (countsKnown) reason = recent_loot::SkipReason::pins;",
+				"return false;",
 				"}",
 			].join(" "),
 		);
 		const selection = code(source.slice(source.indexOf("TESObjectREFR* FindBobbyPinSource("), start));
 		expect(selection).toContain(
-			"if (!bobbyPin) { return nullptr; } for (auto* source : { playerRef, workshopRef }) { std::int32_t count = 0; if (source && TryGetReferenceItemCountSafe(source, bobbyPin, count) && count >= consumeCount) { return source; } } return nullptr;",
+			"if (!bobbyPin) { return nullptr; } if (countsKnown) *countsKnown = playerRef != nullptr; for (auto* source : { playerRef, workshopRef }) { std::int32_t count = 0; if (!source) continue; if (!TryGetReferenceItemCountSafe(source, bobbyPin, count)) { if (countsKnown) *countsKnown = false; continue; } if (count >= consumeCount) { return source; } } return nullptr;",
 		);
 		expect(selection).not.toMatch(/TryRemoveItemsSafe|TrySetReferenceUnlockedSafe/);
 		const unlock = code(source.slice(end));
@@ -322,7 +326,7 @@ describe("native transfer safety policy", () => {
 		const validation = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_validation.cpp"));
 		const validObject = validation.slice(validation.indexOf("bool IsValidObject("), validation.indexOf("bool IsAllowedUniqueItem("));
 		expect(validObject).toContain(
-			"if (IsQuestItem(ref->extraList.get()) && !MatchesAnyCached(form, injection_data::include_quest_item, matchCache)) { return false; }",
+			"if (IsQuestItem(ref->extraList.get()) && !MatchesAnyCached(form, injection_data::include_quest_item, matchCache)) { if (matchCache) matchCache->skipSource.Record(form, recent_loot::SkipReason::quest); return false; }",
 		);
 		const diagnostics = code(readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_diagnostics.cpp"));
 		expect(diagnostics).toContain(

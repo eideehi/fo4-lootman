@@ -30,6 +30,7 @@ interface Row {
 	label: string;
 	help: string;
 	categories?: string[];
+	skipped?: boolean;
 }
 
 export type Item = Row & {
@@ -197,6 +198,12 @@ export function catalog(lang: Language) {
 				help: t("ロード後に収集した直近100種類を、新しい順に表示します。", "Browse the last 100 item types collected since loading, newest first."),
 				categories: [t("すべて", "All"), categories.ALCH, categories.AMMO, categories.ARMO, categories.BOOK,
 					categories.INGR, categories.KEYM, categories.MISC, categories.WEAP, t("その他", "Other")],
+			},
+			{
+				type: "history", skipped: true, label: t("最近取得できなかったもの", "Recently skipped"),
+				help: t("ロード後に取得できなかったアイテムやコンテナを直近100件まで表示します。", "Browse up to 100 items and containers skipped since loading."),
+				categories: [t("すべて", "All"), t("除外対象", "Excluded"), t("ロックピック不足", "Short on pins"),
+					t("施錠中", "Locked"), t("クエスト用", "Quest item"), t("重量制限", "Weight limit")],
 			},
 			row("Install", t("強制インストール", "Force install"), t("通常のインストール条件を待たずにLootManを開始します。", "Start LootMan without waiting for the usual install conditions.")),
 			row("Uninstall", t("アンインストール", "Uninstall"), t("LootManの所持品を返却し、このセーブでの動作を終了します。元に戻せません。", "Return stored items and disable LootMan permanently in this save."))),

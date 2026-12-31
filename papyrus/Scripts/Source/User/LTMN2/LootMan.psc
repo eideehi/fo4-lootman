@@ -66,8 +66,11 @@ int[] Function LootNearbyEnabledReferences(ObjectReference player, ObjectReferen
 ; Category is an ITEM_TYPE bit from LTMN2:Properties, or 256 for other items.
 string[] Function GetRecentLootItems() global native
 
+; reason:sourceRefID:name followed by optional source details on a second line
+string[] Function GetRecentSkippedItems() global native
+
 ; Empty input requests readings for recent items. A positive job ID can be polled.
-int Function StartJapaneseSearch(string kana) global native
+int Function StartJapaneseSearch(string kana, bool skipped = false) global native
 
 ; Empty while pending. An empty first string indicates an unavailable result.
 string[] Function PollJapaneseSearch(int job) global native

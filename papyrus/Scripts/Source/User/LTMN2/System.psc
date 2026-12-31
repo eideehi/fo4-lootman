@@ -659,12 +659,17 @@ Function RetireHolotape()
 EndFunction
 
 ; Read-only and on demand. Do not advance the settings write sequence.
-Function HolotapeHistory(int token, int view)
+Function HolotapeHistory(int token, int view, int skipped = 0)
     string menuName = holotapeMenu
     If (menuName == "" || token != holotapeSession || !UI.IsMenuOpen(menuName) || HolotapeStatus() != 0)
         Return
     EndIf
-    string[] items = LTMN2:LootMan.GetRecentLootItems()
+    string[] items
+    If (skipped == 1)
+        items = LTMN2:LootMan.GetRecentSkippedItems()
+    Else
+        items = LTMN2:LootMan.GetRecentLootItems()
+    EndIf
     int count = items.Length
     If (count > 100)
         count = 100
@@ -698,7 +703,7 @@ bool Function JapaneseSearchCurrent(string menuName, int token, int view, int re
 EndFunction
 
 ; Keep native lookups independent of settings writes and their acknowledgments.
-Function HolotapeJapanese(int token, int view, int request, string kana)
+Function HolotapeJapanese(int token, int view, int request, string kana, int skipped = 0)
     string menuName = holotapeMenu
     If (menuName == "" || token <= 0 || view <= 0 || request < 0)
         Return
@@ -720,7 +725,7 @@ Function HolotapeJapanese(int token, int view, int request, string kana)
     While (job != 0 && polls < 30 && Utility.GetCurrentRealTime() < deadline)
         ; A cancelled edit may still be finishing on the single IME thread.
         If (job < 0)
-            job = LTMN2:LootMan.StartJapaneseSearch(kana)
+            job = LTMN2:LootMan.StartJapaneseSearch(kana, skipped == 1)
         EndIf
         If (job > 0)
             results = LTMN2:LootMan.PollJapaneseSearch(job)

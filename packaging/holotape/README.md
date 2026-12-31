@@ -70,11 +70,14 @@ to its inputs. Both languages must use the same file.
   found and `0` means the action was unavailable. The bar is animated.
   The last segment requires a completion response. The in-game cleanup
   procedure still applies to uninstall.
-- **System → Recently collected items** sends `LTMN_ConfigHistory(token, view)`
+- **Recently collected items** and **Recently skipped** under **System** send
+  `LTMN_ConfigHistory(token, view, skipped)` (0 for pickups, 1 for skips)
   when opened. The quest checks the movie session and returns
   `root1.ltHistory(token, view, ...records)` with up to 100 records formatted
-  as `categoryMask:count:name`. The movie applies category and name filters
-  to this snapshot. Use left or right on **Category** to narrow the list.
+  as `categoryMask:count:name` for pickups or `reason:sourceRefID:name` for
+  skips. A skipped inventory item appends a newline and its source name.
+  Split only the first two colons. Use left or right on **Category** or
+  **Reason** to narrow the list.
   **Search by name** opens a single-line field in the header. Editing changes
   the draft and match count locally. **Show results** applies the draft and
   **Cancel** discards it. Enter and gamepad X submit from any row. The
@@ -96,7 +99,7 @@ to its inputs. Both languages must use the same file.
   width, letter case and kana for matching while preserving the displayed
   query.
 - The first Japanese search per history view requests readings with
-  `LTMN_ConfigJapanese(token, view, 0, "")`. The response to
+  `LTMN_ConfigJapanese(token, view, 0, "", skipped)`. The response to
   `ltJapanese` carries a success marker and up to 100 `reading:name` strings.
   Split on the first colon only and join by full name, since the native list
   can change after the displayed snapshot. Readings add matches without
@@ -107,7 +110,10 @@ to its inputs. Both languages must use the same file.
   thread. Papyrus polls for at most three seconds. Missing responses, an
   unavailable provider or `japaneseSearch: false` leave local search usable.
   No dictionary, IME binaries or generated reading tables ship with the mod.
-- The history resets on load and holds up to 100 entries in most recently
+- Skipped history is independent and resets on load. It keeps the latest
+  100 source reference and item form pairs. A change of reason moves a
+  row to the top. Unchanged observations leave its position alone.
+- The collection history resets on load and holds up to 100 entries in most recently
   collected order. Pickups with the same Form ID and display name add to the
   same total. After an entry drops out, the next pickup starts a new total at
   that pickup's quantity. The recorder excludes deliveries, manual transfers

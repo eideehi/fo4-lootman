@@ -1,6 +1,7 @@
 #pragma once
 
 #include "papyrus_lootman.h"
+#include "recent_loot.h"
 
 #include <cassert>
 #include <chrono>
@@ -101,6 +102,7 @@ namespace papyrus_lootman
 	struct MatchCache
 	{
 		std::unordered_map<std::uint64_t, bool> results;
+		recent_loot::SkipSource skipSource;
 	};
 
 	struct PropertiesSnapshot
@@ -478,7 +480,8 @@ namespace papyrus_lootman
 		RE::BGSPerk* locksmith02,
 		RE::BGSPerk* locksmith03,
 		RE::BGSPerk* locksmith04,
-		bool unlockLockedContainer);
+		bool unlockLockedContainer,
+		recent_loot::SkipReason& reason);
 	bool TryUnlockContainerForLooting(
 		RE::TESObjectREFR* ref,
 		RE::TESObjectREFR* playerRef,

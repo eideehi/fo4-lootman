@@ -166,13 +166,13 @@ namespace japanese_search
 		}
 	}
 
-	std::int32_t Start(std::monostate, std::string kana) try
+	std::int32_t Start(std::monostate, std::string kana, bool skipped) try
 	{
 		if (!log_settings::IsJapaneseSearchEnabled() || kana.size() > 64 * 3) return 0;
 		const std::lock_guard guard(jobMutex);
 		if (unavailable) return 0;
 		if (pending.valid() && !Ready()) return -1;
-		auto names = kana.empty() ? recent_loot::SnapshotNames() : Results{};
+		auto names = kana.empty() ? recent_loot::SnapshotNames(skipped) : Results{};
 		std::packaged_task<Results()> task([input = std::move(kana), items = std::move(names)] {
 			return Run(input, items);
 		});

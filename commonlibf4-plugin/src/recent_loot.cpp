@@ -1,6 +1,7 @@
 #include "recent_loot.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <exception>
 #include <format>
@@ -26,9 +27,35 @@ namespace recent_loot
 			std::string name;
 		};
 
+		struct SkippedEntry
+		{
+			RE::TESFormID sourceId;
+			RE::TESFormID sourceBaseId;
+			RE::TESFormID itemId;
+			SkipReason reason;
+		};
+
 		std::atomic<std::uint64_t> loadEpoch = 0;
 		std::mutex historyMutex;
 		std::vector<Entry> history;
+
+		// Fixed storage: exclusions can be observed while scanning a locked inventory.
+		std::array<SkippedEntry, kMaxEntries> skippedHistory;
+		std::size_t skippedCount = 0;
+
+		std::vector<SkippedEntry> SnapshotSkipped()
+		{
+			const std::lock_guard guard(historyMutex);
+			return { skippedHistory.begin(), skippedHistory.begin() + skippedCount };
+		}
+
+		std::string DisplayName(RE::TESFormID id)
+		{
+			auto name = papyrus_lootman::GetFormName(RE::TESForm::GetFormByID(id));
+			if (name.empty()) return std::format("{:08X}", id);
+			std::ranges::replace(name, '\n', ' ');
+			return name;
+		}
 
 		std::uint32_t GetCategory(RE::ENUM_FORM_ID formType)
 		{
@@ -54,6 +81,7 @@ namespace recent_loot
 		const std::lock_guard guard(historyMutex);
 		++loadEpoch;
 		history.clear();
+		skippedCount = 0;
 	}
 
 	void Record(
@@ -120,9 +148,72 @@ namespace recent_loot
 		// History must not interrupt a pickup that has already committed.
 	}
 
-	std::vector<std::string> SnapshotNames()
+	void SkipSource::Record(const RE::TESForm* item, SkipReason reason) const noexcept
+	{
+		if (!ref || !base || !item || epoch != CurrentEpoch()) return;
+		if (base == item)
+		{
+			bool loaded = false;
+			if (!papyrus_lootman::TryReadEngineData([&] { loaded = ref->Get3D() != nullptr; }) || !loaded) return;
+		}
+		const auto sourceId = papyrus_lootman::FormIDForLog(ref);
+		const auto itemId = papyrus_lootman::FormIDForLog(item);
+		const auto baseId = base == item ? itemId : papyrus_lootman::FormIDForLog(base);
+		if (!sourceId || !itemId || !baseId) return;
+
+		// No engine calls or allocations under this lock. A routine rescan must
+		// neither accumulate a fictitious count nor hide newer discoveries.
+		const std::lock_guard guard(historyMutex);
+		if (epoch != CurrentEpoch()) return;
+		const auto first = skippedHistory.begin();
+		const auto last = first + skippedCount;
+		auto pos = std::find_if(first, last, [&](const SkippedEntry& entry) {
+			return entry.sourceId == sourceId && entry.itemId == itemId;
+		});
+		if (pos != last && pos->reason == reason && pos->sourceBaseId == baseId) return;
+		if (pos == last)
+		{
+			if (skippedCount == kMaxEntries) --pos;
+			else ++skippedCount;
+		}
+		std::move_backward(first, pos, pos + 1);
+		*first = { sourceId, baseId, itemId, reason };
+	}
+
+	std::vector<std::string> GetRecentSkippedItems(std::monostate) try
+	{
+		const auto entries = SnapshotSkipped();
+		std::vector<std::string> rows;
+		rows.reserve(entries.size());
+		for (const auto& entry : entries)
+		{
+			auto row = std::format("{}:{:08X}:{}", static_cast<int>(entry.reason),
+				entry.sourceId, DisplayName(entry.itemId));
+			if (entry.sourceBaseId != entry.itemId)
+			{
+				row += "\n" + DisplayName(entry.sourceBaseId);
+			}
+			rows.push_back(std::move(row));
+		}
+		return rows;
+	}
+	catch (const std::exception&)
+	{
+		return {};
+	}
+
+	std::vector<std::string> SnapshotNames(bool skipped)
 	{
 		std::vector<std::string> names;
+		if (skipped)
+		{
+			for (const auto& entry : SnapshotSkipped())
+			{
+				auto name = DisplayName(entry.itemId);
+				if (name.size() <= 1024) names.push_back(std::move(name));
+			}
+			return names;
+		}
 		const std::lock_guard guard(historyMutex);
 		names.reserve(history.size());
 		for (const auto& entry : history)

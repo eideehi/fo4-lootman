@@ -130,17 +130,25 @@ namespace papyrus_lootman
 		TESObjectREFR* playerRef,
 		TESObjectREFR* workshopRef,
 		TESBoundObject* bobbyPin,
-		std::int32_t consumeCount)
+		std::int32_t consumeCount,
+		bool* countsKnown = nullptr)
 	{
 		if (!bobbyPin)
 		{
 			return nullptr;
 		}
 
+		if (countsKnown) *countsKnown = playerRef != nullptr;
 		for (auto* source : { playerRef, workshopRef })
 		{
 			std::int32_t count = 0;
-			if (source && TryGetReferenceItemCountSafe(source, bobbyPin, count) && count >= consumeCount)
+			if (!source) continue;
+			if (!TryGetReferenceItemCountSafe(source, bobbyPin, count))
+			{
+				if (countsKnown) *countsKnown = false;
+				continue;
+			}
+			if (count >= consumeCount)
 			{
 				return source;
 			}
@@ -157,8 +165,10 @@ namespace papyrus_lootman
 		BGSPerk* locksmith02,
 		BGSPerk* locksmith03,
 		BGSPerk* locksmith04,
-		bool unlockLockedContainer)
+		bool unlockLockedContainer,
+		recent_loot::SkipReason& reason)
 	{
+		reason = recent_loot::SkipReason::locked;
 		auto* player = playerRef ? playerRef->As<Actor>() : nullptr;
 		REFR_LOCK* lock = nullptr;
 		const auto consumeCount = GetUnlockBobbyPinCost(
@@ -180,7 +190,10 @@ namespace papyrus_lootman
 		}
 
 		auto* bobbyPin = bobbyPinForm ? bobbyPinForm->As<TESBoundObject>() : nullptr;
-		return FindBobbyPinSource(playerRef, workshopRef, bobbyPin, consumeCount) != nullptr;
+		bool countsKnown = false;
+		if (FindBobbyPinSource(playerRef, workshopRef, bobbyPin, consumeCount, &countsKnown)) return true;
+		if (countsKnown) reason = recent_loot::SkipReason::pins;
+		return false;
 	}
 
 	bool TryUnlockContainerForLooting(

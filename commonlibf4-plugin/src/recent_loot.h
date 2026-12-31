@@ -9,6 +9,7 @@
 namespace RE
 {
 	class TESForm;
+	class TESObjectREFR;
 }
 
 namespace recent_loot
@@ -20,5 +21,19 @@ namespace recent_loot
 		std::uint64_t epoch, RE::TESForm* form, std::string_view displayName, std::int32_t count,
 		RE::TESForm* nameSource = nullptr) noexcept;
 	std::vector<std::string> GetRecentLootItems(std::monostate);
-	std::vector<std::string> SnapshotNames();
+	// Values index the reason list in the holotape catalog (zero means all).
+	enum class SkipReason { excluded = 1, pins, locked, quest, weight };
+
+	// Borrowed only during the current candidate's checks. History keeps IDs only.
+	struct SkipSource
+	{
+		std::uint64_t epoch = 0;
+		RE::TESObjectREFR* ref = nullptr;
+		RE::TESForm* base = nullptr;
+
+		void Record(const RE::TESForm* item, SkipReason reason) const noexcept;
+	};
+
+	std::vector<std::string> GetRecentSkippedItems(std::monostate);
+	std::vector<std::string> SnapshotNames(bool skipped);
 }

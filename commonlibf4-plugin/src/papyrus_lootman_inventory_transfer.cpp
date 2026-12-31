@@ -823,6 +823,7 @@ namespace papyrus_lootman
 			float acceptedWeight = 0.0F;
 			if (capacity && !capacity->CanAccept(request.unitWeight, request.count, acceptedWeight))
 			{
+				matchCache.skipSource.Record(request.object, recent_loot::SkipReason::weight);
 				continue;
 			}
 

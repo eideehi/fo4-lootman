@@ -801,6 +801,74 @@ Function SeedRecentLoot(Actor player, Form pencil, Form water)
     LTMN2:Config.SetBool("EnableLootMan", enabled)
 EndFunction
 
+Function SeedSkippedLoot(Actor player, Form suit, Form safeBase)
+    phase = "history_skipped"
+    bool enabled = cfg.EnableLootMan
+    LTMN2:Config.SetBool("EnableLootMan", false)
+    ObjectReference parcel = PlaceLoot(player, suit, 60.0)
+    ObjectReference box = PlaceLoot(player, safeBase, 95.0)
+    ObjectReference locked = PlaceLoot(player, safeBase, 140.0)
+    box.RemoveAllItems()
+    box.AddItem(suit, 1, true)
+    locked.SetLockLevel(1)
+    locked.Lock(true)
+    int pins = player.GetItemCount(cfg.BobbyPin)
+    If pins > 0
+        player.RemoveItem(cfg.BobbyPin, pins, true, cfg.TemporaryContainerRef)
+    EndIf
+    Utility.WaitMenuMode(0.6)
+    ; No workshop pin source in these passes. Repeated scans must keep the
+    ; loose package and the identical item inside the safe on separate rows.
+    int pass = 0
+    While pass < 3
+        LTMN2:LootMan.LootNearbyEnabledReferences(player, cfg.LootManRef, cfg.ActivatorRef, None, bridge.GetEnabledLootingFormTypeMask(), cfg.LootableInventoryItemType, false, false, true, cfg.BobbyPin, cfg.Locksmith01, cfg.Locksmith02, cfg.Locksmith03, cfg.Locksmith04)
+        Utility.WaitMenuMode(0.25)
+        pass += 1
+    EndWhile
+    string[] rows = LTMN2:LootMan.GetRecentSkippedItems()
+    int loose = rows.Find("1:" + LTMN2:LootMan.GetHexID(parcel) + ":" + suit.GetName())
+    int inside = rows.Find("1:" + LTMN2:LootMan.GetHexID(box) + ":" + suit.GetName() + "\n" + safeBase.GetName())
+    int noPins = rows.Find("2:" + LTMN2:LootMan.GetHexID(locked) + ":" + safeBase.GetName())
+    Check("skipped_package", loose >= 0 && inside >= 0 && LootPresent(parcel) && box.GetItemCount(suit) == 1, "loose=" + loose + " inside=" + inside)
+    Check("skipped_pins", noPins >= 0 && locked.IsLocked(), "locked=" + noPins + " entries=" + rows.Length)
+    If pins > 0
+        cfg.TemporaryContainerRef.RemoveItem(cfg.BobbyPin, pins, true, player)
+    EndIf
+    RemoveFixture(locked)
+    RemoveFixture(box)
+    RemoveFixture(parcel)
+    LTMN2:Config.SetBool("EnableLootMan", enabled)
+EndFunction
+
+Function SkippedLoot(string suit, string safeName)
+    phase = "history_skipped_readback"
+    bool opened = OpenNamedRow("システム") && OpenNamedRow("最近取得できなかったもの")
+    float until = Utility.GetCurrentRealTime() + 5.0
+    While opened && Field(0, 0) == "履歴を読み込み中…" && Utility.GetCurrentRealTime() < until
+        Utility.WaitMenuMode(0.08)
+    EndWhile
+    opened = opened && Field(0, 0) == "理由" && Field(1, 0) == searchTitle
+    Check("skipped_open", opened, "screen=" + Title())
+    bool pins = false
+    bool filtered = false
+    If opened
+        Key(39, 2)
+        Snapshot("skipped_pins")
+        pins = Field(0) == "ロックピック不足" && Field(2, 0) == safeName && Field(2) == Field(0)
+        Key(37)
+        Key(40)
+        Key(13)
+        If SetDisplaySample("新品")
+            Key(13)
+            Snapshot("skipped_packages")
+            filtered = Field(0) == "除外対象" && Field(1) == "新品" && Field(2, 0) == suit && Field(3, 0) == suit && Field(4, 0) == ""
+        EndIf
+    EndIf
+    Check("skipped_reason", pins, "safe=" + safeName)
+    Check("skipped_search", filtered, "package=" + suit)
+    BackToRoot()
+EndFunction
+
 bool Function OpenNamedRow(string label)
     int attempts = 0
     While attempts < 8
@@ -1401,6 +1469,9 @@ Function Run()
     baseline[0] = cfg.LootManWorkshopRef.GetItemCount(pencil)
     baseline[1] = cfg.LootManWorkshopRef.GetItemCount(water)
     SeedRecentLoot(player, pencil, water)
+    Form suit = Game.GetFormFromFile(0x98E9D, "Fallout4.esm")
+    Form safeBase = Game.GetFormFromFile(0x21A172, "Fallout4.esm")
+    SeedSkippedLoot(player, suit, safeBase)
     Utility.WaitMenuMode(1.2)
     If !StartPip() || !Play()
         Return
@@ -1502,6 +1573,7 @@ Function Run()
     If !Returned() || !Play()
         Return
     EndIf
+    SkippedLoot(suit.GetName(), safeBase.GetName())
     RecentLoot(pencil.GetName(), water.GetName(), baseline)
     Key(38, 7)
     ScrapInTape(pencil, water, lead, wood)
@@ -1520,7 +1592,7 @@ Function Run()
     Utility.WaitMenuMode(1.0)
     If finished
         Return
-    ElseIf checks != 89 || lap != 9
+    ElseIf checks != 94 || lap != 9
         Fail("incomplete")
     ElseIf failures > 0
         Fail("assertions")
