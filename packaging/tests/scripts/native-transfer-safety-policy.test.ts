@@ -232,6 +232,15 @@ describe("native transfer safety policy", () => {
 		expect(source.indexOf("context->include = true;")).toBeGreaterThan(source.indexOf("distanceSquared <= context->maxDistanceSquared"));
 	});
 
+	it("leaves all five sealed Vault suit packages for manual activation by default", () => {
+		const defaults = JSON.parse(readWorkspaceFile("packaging/resources/lootman/common/LootMan/injection-data-default.json"));
+		expect(defaults.exclude.form).toEqual(expect.arrayContaining([
+			"Fallout4.esm|098E9D", "Fallout4.esm|08C1AE", "Fallout4.esm|195385",
+			"DLCCoast.esm|043B0A", "DLCworkshop03.esm|005065",
+		]));
+		expect(defaults.exclude.form).not.toContain("Fallout4.esm|0976B7");
+	});
+
 	it("checks capacity before spending pins and charges both locked-container exits to the budgets", () => {
 		const source = readWorkspaceFile("commonlibf4-plugin/src/papyrus_lootman_nearby_looting.cpp");
 		const start = source.indexOf("std::vector<std::int32_t> LootNearbyEnabledReferences(");
