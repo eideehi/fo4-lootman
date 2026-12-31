@@ -47,8 +47,10 @@ to its inputs. Both languages must use the same file.
 - `holotape_rules.cpp` builds the catalog from loaded records at game
   startup. It applies `Data/LootMan/Holotape/rules.json` after named lists
   expand and before the native filters cache their results. The version 1
-  file stores additions and removals by canonical setting path. Writes update
-  the editor immediately. Restart the game to rebuild the active filters.
+  file stores additions and removals by canonical setting path. A successful
+  save updates the editor and publishes the new filters together. Classification
+  edits also invalidate the item type cache. Until the next pass rebuilds it,
+  the plugin checks the updated rules directly.
 - `LTMN2:System` registers the F4SE listeners on quest startup and save load.
   Each movie receives one snapshot. The first four arguments are session,
   controller mode, install status and utility busy state. The rest are the
@@ -143,10 +145,11 @@ limit and check that its smallest step remains one.
 
 Use a disposable game directory for JSON edits because these apply to
 every save. Under Loot filters, open JSON item rules and Exclude items.
-Search Available for a pencil, cancel once, then add it. Restart and check
-that a nearby pencil stays put while water is collected. Remove the pencil
-from Listed. Repeat with a named list shared by two settings and verify
-that only the selected path changes and both source files stay intact.
+Search Available for a pencil, cancel once, then add it. Without restarting,
+check that a nearby pencil stays put while water is collected. Remove the
+pencil from Listed and check that the next pass picks it up. Repeat with
+a named list shared by two settings and verify that only the selected path
+changes and both source files stay intact.
 
 Try a keyboard chord, a modifier by itself and a gamepad button. Check the
 same action mapped in MCM, an unbound action, input during initialization,

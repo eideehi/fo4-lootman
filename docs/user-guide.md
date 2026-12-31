@@ -431,15 +431,16 @@ to leave pencils in the world, select **Exclude items**.
 3. Select the item and confirm **Add**. To undo the change, switch to
    **Listed**, select the entry and confirm **Remove**.
 
-The list shows saved changes immediately. **Restart Fallout 4** to apply
-them to looting and notifications across all saves. Each setting has its
-own changes in `Data/LootMan/Holotape/rules.json`. Removing a default or a
-shared list member affects only that setting. Adding it back restores its
-original membership. The original JSON files and shared lists stay intact.
+Saved changes apply immediately to looting, item classification and
+notifications across all saves. LootMan stores changes for each setting in
+`Data/LootMan/Holotape/rules.json`. Removing a default or a shared list
+member affects only that setting. Adding it back restores its original
+membership. The original JSON files and shared lists stay intact.
 
-If saving fails, check that the folder is writable. After editing a file
-outside the game, restart before making more changes. Back up `rules.json`
-before moving it out of the folder to restore all original rules.
+If saving fails, the previous rules stay active. Check that the folder
+is writable. After editing a file outside the game, restart Fallout 4
+before making more changes. Back up `rules.json` before moving it out of
+the folder to restore all original rules.
 
 #### Recently collected items
 

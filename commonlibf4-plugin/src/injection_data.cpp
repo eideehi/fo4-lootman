@@ -4,7 +4,6 @@
 
 #include <cctype>
 #include <memory>
-#include <shared_mutex>
 #include <string_view>
 
 namespace injection_data
@@ -49,15 +48,8 @@ namespace injection_data
 	// before form/keyword resolution, so LoadInjectionData only ever sees concrete identifiers.
 	std::unordered_map<std::string, std::unordered_set<std::string>> lists;
 
-	// Runtime-resolved injection data. LoadInjectionData builds it on kGameLoaded, which F4SE sends once
-	// per process after the game finishes loading and never again for a save load, so the JSON identifiers
-	// Initialize() parsed at plugin load are resolved exactly once and an edited file needs a game restart.
-	// The loot/validation hot path reads this from VM worker threads. Because the
-	// list/set accessors hand out a reference that outlives any internal lock, a shared_mutex find() cannot
-	// make them safe; instead the resolved maps live in one immutable snapshot published behind a shared_ptr.
-	// A reader copies the current snapshot pointer under a shared_lock, and a Ref accessor returns a
-	// snapshot-co-owning shared_ptr, so a rebuild swap can never clear()/rehash a container a worker is still
-	// iterating (data race / use-after-free / CTD).
+	// Readers retain their snapshot across a holotape edit. Only classification
+	// edits start a new cache, so an older in-flight build cannot repopulate it.
 	struct ResolvedData
 	{
 		std::unordered_map<Key, std::unordered_set<Value>> data;
@@ -65,16 +57,28 @@ namespace injection_data
 		std::unordered_map<Key, std::vector<RE::BGSKeyword*>> keywordListByKey;
 		std::unordered_map<Key, std::vector<RE::BGSLocationRefType*>> locationRefTypeListByKey;
 		std::unordered_map<Key, std::unordered_set<RE::TESFormID>> formIDSetByKey;
+		std::uint32_t notifyCategoryMask{};
+		bool notifyLegendaryEquipment{};
+		std::shared_ptr<ItemTypeCache> itemTypes = std::make_shared<ItemTypeCache>();
 	};
 
-	std::shared_mutex resolvedDataMutex;
-	std::shared_ptr<const ResolvedData> resolvedData = std::make_shared<const ResolvedData>();
+	std::atomic<std::shared_ptr<const ResolvedData>> resolvedData{ std::make_shared<const ResolvedData>() };
 
 	std::shared_ptr<const ResolvedData> CurrentResolvedData()
 	{
-		std::shared_lock<std::shared_mutex> guard(resolvedDataMutex);
-		return resolvedData;
+		return resolvedData.load();
 	}
+
+	void Publish(std::shared_ptr<const ResolvedData> next) noexcept
+	{
+		resolvedData.store(std::move(next));
+	}
+
+	std::shared_ptr<ItemTypeCache> CurrentItemTypeCache()
+	{
+		return CurrentResolvedData()->itemTypes;
+	}
+
 	std::filesystem::path holotapeFile;
 	std::uint32_t notifyCategoryMask = 0;
 	bool notifyLegendaryEquipment = false;
@@ -484,12 +488,12 @@ namespace injection_data
 
 	std::uint32_t GetNotifyCategoryMask()
 	{
-		return notifyCategoryMask;
+		return CurrentResolvedData()->notifyCategoryMask;
 	}
 
 	bool GetNotifyLegendaryEquipment()
 	{
-		return notifyLegendaryEquipment;
+		return CurrentResolvedData()->notifyLegendaryEquipment;
 	}
 
 	bool IsDegraded()
@@ -504,10 +508,10 @@ namespace injection_data
 
 	bool HasNotifyFilters()
 	{
-		return notifyCategoryMask != 0 ||
-		       notifyLegendaryEquipment ||
-		       !GetFormIDSet(notify_item)->empty() ||
-		       !GetKeywordListRef(notify_item)->empty();
+		const auto snapshot = CurrentResolvedData();
+		const auto it = snapshot->data.find(notify_item);
+		return snapshot->notifyCategoryMask != 0 || snapshot->notifyLegendaryEquipment ||
+		       (it != snapshot->data.end() && !it->second.empty());
 	}
 
 	bool Initialize()
@@ -734,94 +738,103 @@ namespace injection_data
 		notifyLegendaryEquipment = rules.at(holotape_rules::legendary).contains("true");
 	}
 
+	RuleTarget ResolveTarget(RE::TESForm* form)
+	{
+		if (!form) return {};
+		return { form->formID, form, form->As<RE::BGSKeyword>(), form->As<RE::BGSLocationRefType>() };
+	}
+
+	static bool AddTarget(ResolvedData& next, const DataInfo& info, const RuleTarget& target)
+	{
+		const auto key = info.key;
+		Value value;
+		value.formID = target.formID;
+		if ((info.type & Type::kLocationRefType) && target.locationRefType)
+		{
+			value.type = Type::kLocationRefType;
+			value.data.location_ref_type = target.locationRefType;
+			if (next.data[key].emplace(value).second)
+				next.locationRefTypeListByKey[key].push_back(target.locationRefType);
+		}
+		else if ((info.type & Type::kKeyword) && target.keyword)
+		{
+			value.type = Type::kKeyword;
+			value.data.keyword = target.keyword;
+			if (next.data[key].emplace(value).second)
+				next.keywordListByKey[key].push_back(target.keyword);
+		}
+		else if (info.type & Type::kForm)
+		{
+			value.data.form = target.form;
+			if (next.data[key].emplace(value).second)
+			{
+				next.formListByKey[key].push_back(target.form);
+				next.formIDSetByKey[key].emplace(target.formID);
+			}
+		}
+		else return false;
+		return true;
+	}
+
+	std::shared_ptr<const ResolvedData> PrepareEdit(const std::string& path,
+		const std::set<std::string>& ids, const std::function<RuleTarget(const std::string&)>& lookup)
+	{
+		auto next = std::make_shared<ResolvedData>(*CurrentResolvedData());
+		if (path == holotape_rules::category)
+		{
+			next->notifyCategoryMask = 0;
+			for (const auto& token : ids) next->notifyCategoryMask |= GetNotifyCategoryBit(token);
+		}
+		else if (path == holotape_rules::legendary)
+		{
+			next->notifyLegendaryEquipment = ids.contains("true");
+		}
+		else
+		{
+			// The editor already merged aliases and expanded named lists.
+			for (const auto& info : info_list)
+			{
+				if (path != info.path) continue;
+				const auto key = info.key;
+				next->data.erase(key);
+				next->formListByKey.erase(key);
+				next->keywordListByKey.erase(key);
+				next->locationRefTypeListByKey.erase(key);
+				next->formIDSetByKey.erase(key);
+				for (const auto& id : ids)
+				{
+					const auto target = lookup(id);
+					if (target.form) AddTarget(*next, info, target);
+				}
+				if (path.starts_with("/alch-type/") || path.starts_with("/book-type/") ||
+					path.starts_with("/misc-type/") || path.starts_with("/weap-type/"))
+					next->itemTypes = std::make_shared<ItemTypeCache>();
+				break;
+			}
+		}
+		return next;
+	}
+
 	void LoadInjectionData()
 	{
 		REX::DEBUG("source=native component=injection_data event=load_started");
 		ApplyHolotapeRules();
 		auto next = std::make_shared<ResolvedData>();
-
+		next->notifyCategoryMask = notifyCategoryMask;
+		next->notifyLegendaryEquipment = notifyLegendaryEquipment;
 		for (const auto& info : info_list)
 		{
-			auto key = info.key;
-
-			if (next->data.find(key) == next->data.end())
+			for (const auto& dataId : tmp[info.path])
 			{
-				next->data.emplace(key, std::unordered_set<Value>());
-			}
-
-			auto it = tmp.find(info.path);
-			if (it == tmp.end())
-			{
-				continue;
-			}
-
-			for (const auto& dataId : it->second)
-			{
-				RE::TESForm* form = utility::LookupForm(dataId);
-				if (!form)
-				{
-					REX::WARN(
-						"source=native component=injection_data event=form_resolution_failed reason=not_found data_id=\"{}\"",
-						utility::SanitizeLogText(dataId));
-					continue;
-				}
-
-				if (info.type & Type::kLocationRefType)
-				{
-					auto locationRefType = form->As<RE::BGSLocationRefType>();
-					if (locationRefType)
-					{
-						Value value;
-						value.type = Type::kLocationRefType;
-						value.data.location_ref_type = locationRefType;
-						if (next->data[key].emplace(value).second)
-						{
-							next->locationRefTypeListByKey[key].push_back(locationRefType);
-						}
-						continue;
-					}
-				}
-
-				if (info.type & Type::kKeyword)
-				{
-					auto kw = form->As<RE::BGSKeyword>();
-					if (kw)
-					{
-						Value value;
-						value.type = Type::kKeyword;
-						value.data.keyword = kw;
-						if (next->data[key].emplace(value).second)
-						{
-							next->keywordListByKey[key].push_back(kw);
-						}
-						continue;
-					}
-				}
-
-				if ((info.type & Type::kForm) == 0)
-				{
-					REX::WARN(
-						"source=native component=injection_data event=form_resolution_failed reason=illegal_form_type data_id=\"{}\"",
-						utility::SanitizeLogText(dataId));
-					continue;
-				}
-
-				Value value;
-				value.type = Type::kForm;
-				value.data.form = form;
-				if (next->data[key].emplace(value).second)
-				{
-					next->formListByKey[key].push_back(form);
-					next->formIDSetByKey[key].emplace(form->formID);
-				}
+				const auto target = ResolveTarget(utility::LookupForm(dataId));
+				if (target.form && AddTarget(*next, info, target)) continue;
+				REX::WARN(
+					"source=native component=injection_data event=form_resolution_failed reason={} data_id=\"{}\"",
+					target.form ? "illegal_form_type" : "not_found",
+					utility::SanitizeLogText(dataId));
 			}
 		}
-
-		{
-			std::unique_lock<std::shared_mutex> guard(resolvedDataMutex);
-			resolvedData = std::move(next);
-		}
-
+		Publish(std::move(next));
 		REX::DEBUG("source=native component=injection_data event=load_completed");
 	}
 }

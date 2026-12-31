@@ -1,5 +1,6 @@
 #include "holotape_rules.h"
 #include "papyrus_lootman_internal.h"
+#include "utility.h"
 
 namespace holotape_rules
 {
@@ -14,18 +15,22 @@ namespace holotape_rules
 			std::string label;
 			std::wstring search;
 			Type type;
+			injection_data::RuleTarget target;
 		};
 
-		struct Editor
+		struct Editor : EditState
 		{
-			std::filesystem::path file;
-			Rules base;
-			Rules saved;
-			Changes changes;
 			std::vector<Entry> entries;
+
+			injection_data::RuleTarget Lookup(const std::string& id) const
+			{
+				const auto key = Identity(id);
+				const auto it = std::ranges::lower_bound(entries, key, {}, &Entry::id);
+				return it != entries.end() && it->id == key ? it->target : injection_data::RuleTarget{};
+			}
 		};
 
-		// Only plain data crosses from game initialization to VM calls.
+		// VM edits copy the catalog's resolved pointers without dereferencing them.
 		std::mutex editMutex;
 		std::unique_ptr<Editor> editor;
 
@@ -72,13 +77,13 @@ namespace holotape_rules
 			auto* data = RE::TESDataHandler::GetSingleton();
 			if (!data) throw std::runtime_error("No game data");
 			std::set<std::string> known;
-			const auto append = [&](std::string source, std::string name, Type type) {
+			const auto append = [&](std::string source, std::string name, Type type, injection_data::RuleTarget target = {}) {
 				auto id = Identity(source);
 				if (!known.insert(id).second) return;
 				std::ranges::replace(name, '\n', ' ');
 				if (name.empty()) name = source;
 				auto label = source + "\n" + name;
-				state.entries.push_back({ std::move(id), label, Fold(label), type });
+				state.entries.push_back({ std::move(id), label, Fold(label), type, target });
 			};
 			for (const auto token : categories) append(token, token, Type::kTotal);
 			append("true", "Legendary", Type::kTotal);
@@ -87,17 +92,24 @@ namespace holotape_rules
 					Type::kNPC_, Type::kKYWD }) {
 				for (auto* form : data->formArrays[std::to_underlying(type)]) {
 					std::string source;
+					injection_data::RuleTarget target;
 					if (!form || !papyrus_lootman::TryReadEngineData([&] {
-						if (form->formID && (form->formID >> 24) != 0xFF)
+						if (form->formID && (form->formID >> 24) != 0xFF) {
 							source = papyrus_lootman::GetSourceIdentifier(form);
+							target = type == Type::kKYWD ? injection_data::ResolveTarget(form) :
+								injection_data::RuleTarget{ form->formID, form };
+						}
 					}) || source.empty() || source == "None") continue;
-					append(source, papyrus_lootman::GetFormName(form), type);
+					append(source, papyrus_lootman::GetFormName(form), type, target);
 				}
 			}
 			for (const auto* lists : { &state.base, &state.saved }) {
 				for (const auto& [path, ids] : *lists) {
 					for (const auto& id : ids) {
-						if (id.contains('|') && !known.contains(id)) append(id, id, Type::kNONE);
+						const auto key = Identity(id);
+						if (!id.contains('|') || known.contains(key)) continue;
+						const auto target = injection_data::ResolveTarget(utility::LookupForm(id));
+						append(id, id, Type::kNONE, target);
 					}
 				}
 			}
@@ -155,13 +167,9 @@ namespace holotape_rules
 			static_cast<std::size_t>(index) >= editor->entries.size()) return false;
 		const auto& entry = editor->entries[static_cast<std::size_t>(index)];
 		if (!Visible(*editor, path, entry, adding)) return false;
-		auto changes = editor->changes;
-		changes.Set(editor->base, path, entry.id, adding);
-		auto saved = editor->base;
-		changes.Apply(saved);
-		changes.Save(editor->file, editor->changes);
-		editor->changes = std::move(changes);
-		editor->saved.swap(saved);
+		editor->Set(path, entry.id, adding, [&](const Members& ids) {
+			return injection_data::PrepareEdit(path, ids, [](const std::string& id) { return editor->Lookup(id); });
+		}, injection_data::Publish);
 		return true;
 	}
 	catch (const std::exception&) {

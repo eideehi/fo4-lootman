@@ -10,9 +10,6 @@ namespace papyrus_lootman
 {
 	using namespace RE;
 
-	std::unordered_map<std::uint32_t, std::uint32_t> itemTypeCache;
-	std::once_flag itemTypeCacheInitFlag;
-
 	struct ItemTypeProbe
 	{
 		const TESForm* form;
@@ -60,7 +57,7 @@ namespace papyrus_lootman
 		probe.itemType = classify(probe.form, probe.type);
 	}
 
-	void BuildItemTypeCache()
+	void BuildItemTypeCache(injection_data::ItemTypeCache& cache)
 	{
 		auto* dataHandler = TESDataHandler::GetSingleton();
 		if (!dataHandler)
@@ -73,12 +70,13 @@ namespace papyrus_lootman
 		const auto& miscForms = dataHandler->GetFormArray<TESObjectMISC>();
 		const auto& weaponForms = dataHandler->GetFormArray<TESObjectWEAP>();
 
+		auto& itemTypeCache = cache.types;
 		itemTypeCache.clear();
 		itemTypeCache.reserve(alchemyForms.size() + bookForms.size() + miscForms.size() + weaponForms.size());
 
 		// Catch a bad form ID or a re-raised keyword fault before it can escape
 		// std::call_once. A failed probe stays uncached for the usual per-item check.
-		const auto cacheForms = [](const auto& forms, ENUM_FORM_ID type)
+		const auto cacheForms = [&itemTypeCache](const auto& forms, ENUM_FORM_ID type)
 		{
 			for (auto* form : forms)
 			{
@@ -93,22 +91,31 @@ namespace papyrus_lootman
 		cacheForms(bookForms, ENUM_FORM_ID::kBOOK);
 		cacheForms(miscForms, ENUM_FORM_ID::kMISC);
 		cacheForms(weaponForms, ENUM_FORM_ID::kWEAP);
+		cache.ready.store(true);
 	}
 
 	void EnsureItemTypeCache()
 	{
-		std::call_once(itemTypeCacheInitFlag, &BuildItemTypeCache);
+		const auto cache = injection_data::CurrentItemTypeCache();
+		std::call_once(cache->init, &BuildItemTypeCache, std::ref(*cache));
+	}
+
+	// An edit can replace the cache after EnsureItemTypeCache. Use the live
+	// rules until the next pass has finished building that generation.
+	static std::optional<std::uint32_t> CachedType(TESFormID id)
+	{
+		const auto cache = injection_data::CurrentItemTypeCache();
+		if (!cache->ready.load()) return std::nullopt;
+		const auto it = cache->types.find(id);
+		if (it == cache->types.end()) return std::nullopt;
+		return it->second;
 	}
 
 	ALCH GetALCHType(const TESForm* form)
 	{
 		if (form)
 		{
-			const auto it = itemTypeCache.find(form->formID);
-			if (it != itemTypeCache.end())
-			{
-				return static_cast<ALCH>(it->second);
-			}
+			if (const auto type = CachedType(form->formID)) return static_cast<ALCH>(*type);
 		}
 
 		if (MatchesAny(form, injection_data::alch_type_alcohol)) return alcohol;
@@ -125,11 +132,7 @@ namespace papyrus_lootman
 	{
 		if (form)
 		{
-			const auto it = itemTypeCache.find(form->formID);
-			if (it != itemTypeCache.end())
-			{
-				return static_cast<BOOK>(it->second);
-			}
+			if (const auto type = CachedType(form->formID)) return static_cast<BOOK>(*type);
 		}
 
 		if (MatchesAny(form, injection_data::book_type_perk_magazine)) return perkmagazine;
@@ -140,11 +143,7 @@ namespace papyrus_lootman
 	{
 		if (form)
 		{
-			const auto it = itemTypeCache.find(form->formID);
-			if (it != itemTypeCache.end())
-			{
-				return static_cast<MISC>(it->second);
-			}
+			if (const auto type = CachedType(form->formID)) return static_cast<MISC>(*type);
 		}
 
 		if (MatchesAny(form, injection_data::misc_type_bobblehead)) return bobblehead;
@@ -155,11 +154,7 @@ namespace papyrus_lootman
 	{
 		if (form)
 		{
-			const auto it = itemTypeCache.find(form->formID);
-			if (it != itemTypeCache.end())
-			{
-				return static_cast<WEAP>(it->second);
-			}
+			if (const auto type = CachedType(form->formID)) return static_cast<WEAP>(*type);
 		}
 
 		if (MatchesAny(form, injection_data::weap_type_grenade)) return grenade;

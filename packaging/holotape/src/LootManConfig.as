@@ -2541,7 +2541,7 @@ package {
                 case "ruleItem":
                     openConfirmation({type:"ruleItem", index:entry.index, source:entry.source,
                         label:entry.value + " · " + rules.label, help:entry.label + local(
-                            " — Apply to all saves after restarting the game?", "　ゲーム再起動後、全セーブに反映しますか？")}, entryKey);
+                            " — Apply now to all saves?", "　全セーブに今すぐ反映しますか？")}, entryKey);
                     break;
                 case "history":
                     openHistory(entry);

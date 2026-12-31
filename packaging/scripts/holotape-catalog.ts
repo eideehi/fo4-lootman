@@ -151,8 +151,8 @@ export function catalog(lang: Language) {
 	function rule(path: string, ja: string, en: string): Row {
 		return {
 			type: "rulePath", path, label: t(ja, en),
-			help: path + t("　登録済みの項目を削除するか、全プラグインから追加します。ゲーム再起動後に全セーブへ反映されます。",
-				"  Remove entries or add from loaded plugins. Changes apply to all saves after restarting the game."),
+			help: path + t("　登録済みの項目を削除するか、全プラグインから追加します。変更は全セーブにすぐ反映されます。",
+				"  Remove entries or add from loaded plugins. Changes apply immediately to all saves."),
 		};
 	}
 	const rules = group(t("JSON アイテム設定", "JSON item rules"),

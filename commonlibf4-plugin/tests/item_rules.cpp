@@ -1,6 +1,7 @@
 // Run in an empty temporary directory with C++23 and the plugin's nlohmann/json headers.
 #include "../src/item_rules.h"
 #include <cassert>
+#include <memory>
 
 namespace
 {
@@ -30,6 +31,30 @@ int main()
 		{ "/notify/legendary-equipment", {} } };
 	assert(base.at(book).size() == 1);
 	const auto original = Changes::Read(file);
+
+	// Drive the same prepare/save/publish transaction as the VM. A reader may
+	// still be using the old book filter after the new one becomes active.
+	EditState editor{ file, base, base, original };
+	auto active = std::make_shared<const Members>(base.at(book));
+	const auto prepare = [](const Members& ids) { return std::make_shared<const Members>(ids); };
+	const auto publish = [&](std::shared_ptr<const Members> next) noexcept { active = std::move(next); };
+	const auto initial = active;
+	editor.Set(book, id, false, prepare, publish);
+	assert(active->empty() && initial->contains(id));
+	assert(editor.saved.at(book) == *active && editor.saved.at("/exclude/form").contains(id));
+	assert(Changes::Read(file) == editor.changes);
+
+	const auto removed = active;
+	std::ofstream("Holotape/rules.json.tmp") << "in use";
+	assert(Rejected([&] { editor.Set(book, id, true, prepare, publish); }));
+	assert(active == removed && editor.saved.at(book).empty());
+	assert(Changes::Read(file) == editor.changes);
+	std::filesystem::remove("Holotape/rules.json.tmp");
+	editor.Set(book, id, true, prepare, publish);
+	assert(active->contains(id) && removed->empty());
+	assert(editor.saved == base && Changes::Read(file) == original);
+	std::filesystem::remove(file);
+
 	auto edit = original;
 	edit.Set(base, book, id, false);
 	edit.Set(base, book, id, false);

@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
@@ -105,6 +106,31 @@ namespace item_rules
 				std::filesystem::remove(temp, ignored);
 				throw;
 			}
+		}
+	};
+
+	struct EditState
+	{
+		std::filesystem::path file;
+		Rules base;
+		Rules saved;
+		Changes changes;
+
+		// The editor serializes writers. Finish all fallible preparation before
+		// replacing the file, then publish the matching runtime state synchronously.
+		template<class Prepare, class Publish>
+		void Set(const std::string& path, const std::string& id, bool adding, Prepare prepare, Publish publish)
+		{
+			auto pending = changes;
+			pending.Set(base, path, id, adding);
+			auto rules = base;
+			pending.Apply(rules);
+			auto next = prepare(rules.at(path));
+			static_assert(noexcept(publish(std::move(next))));
+			pending.Save(file, changes);
+			changes = std::move(pending);
+			saved.swap(rules);
+			publish(std::move(next));
 		}
 	};
 }

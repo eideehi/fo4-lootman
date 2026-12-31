@@ -1,7 +1,12 @@
 #pragma once
 
+#include <atomic>
+#include <functional>
 #include <memory>
+#include <mutex>
+#include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace injection_data
@@ -54,6 +59,7 @@ namespace injection_data
 	{
 		// Type is treated as a small tag/bitmask describing the active union field.
 		Type type;
+		RE::TESFormID formID{};
 
 		union Data
 		{
@@ -68,12 +74,7 @@ namespace injection_data
 
 		bool operator==(const Value& other) const
 		{
-			if (type != other.type) return false;
-			if (IsForm()) return data.form && other.data.form && data.form->formID == other.data.form->formID;
-			if (IsKeyword()) return data.keyword && other.data.keyword && data.keyword->formID == other.data.keyword->formID;
-			if (IsLocationRefType()) return data.location_ref_type && other.data.location_ref_type &&
-			    data.location_ref_type->formID == other.data.location_ref_type->formID;
-			return false;
+			return type == other.type && formID == other.formID;
 		}
 
 		bool IsForm() const { return (type & kForm) != 0 && (type & kKeyword) == 0 && (type & kLocationRefType) == 0; }
@@ -93,7 +94,7 @@ namespace injection_data
 	std::vector<RE::BGSLocationRefType*> GetAsLocationRefTypeList(Key key);
 	// Ref-returning helpers avoid repeated allocations in hot paths.
 	// Ref-returning helpers hand out a snapshot-co-owning shared_ptr (not a bare reference) so a
-	// kGameLoaded rebuild cannot free the container a worker thread is still reading.
+	// holotape edit cannot free the container a worker thread is still reading.
 	std::shared_ptr<const std::vector<RE::TESForm*>> GetAsFormListRef(Key key);
 	std::shared_ptr<const std::vector<RE::BGSKeyword*>> GetAsKeywordListRef(Key key);
 	std::shared_ptr<const std::vector<RE::BGSLocationRefType*>> GetAsLocationRefTypeListRef(Key key);
@@ -102,6 +103,29 @@ namespace injection_data
 	std::uint32_t GetNotifyCategoryMask();
 	bool GetNotifyLegendaryEquipment();
 	bool HasNotifyFilters();
+
+	// Capture engine data at game load. VM edits only copy these values, even
+	// when rehashing a set of Value objects or restoring an inherited rule.
+	struct RuleTarget
+	{
+		RE::TESFormID formID{};
+		RE::TESForm* form{};
+		RE::BGSKeyword* keyword{};
+		RE::BGSLocationRefType* locationRefType{};
+	};
+	RuleTarget ResolveTarget(RE::TESForm* form);
+	struct ResolvedData;
+	std::shared_ptr<const ResolvedData> PrepareEdit(const std::string& path,
+		const std::set<std::string>& ids, const std::function<RuleTarget(const std::string&)>& lookup);
+	void Publish(std::shared_ptr<const ResolvedData> next) noexcept;
+
+	struct ItemTypeCache
+	{
+		std::once_flag init;
+		std::atomic<bool> ready{ false };
+		std::unordered_map<RE::TESFormID, std::uint32_t> types;
+	};
+	std::shared_ptr<ItemTypeCache> CurrentItemTypeCache();
 
 	// Initialize reads and normalizes JSON values; LoadInjectionData resolves forms.
 	bool Initialize();
@@ -119,9 +143,6 @@ struct std::hash<injection_data::Value>
 {
 	std::size_t operator()(const injection_data::Value& value) const
 	{
-		if (value.IsForm() && value.data.form) return value.data.form->formID;
-		if (value.IsKeyword() && value.data.keyword) return value.data.keyword->formID;
-		if (value.IsLocationRefType() && value.data.location_ref_type) return value.data.location_ref_type->formID;
-		return 0;
+		return value.formID;
 	}
 };

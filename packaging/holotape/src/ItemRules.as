@@ -50,14 +50,14 @@ package {
                 return false;
             }
             status = outcome < 0 ? local("Save failed", "保存に失敗しました")
-                : outcome > 0 ? local("Saved · Restart game", "保存済み・ゲーム再起動で反映")
+                : outcome > 0 ? local("Saved and applied", "保存して反映しました")
                 : header[0] + local(" matches", " 件");
             var modes:Array = [local("Listed", "登録済み"), local("Available", "追加候補")];
             var action:String = adding ? local("Add", "追加") : local("Remove", "削除");
             entries = [
                 {type:"ruleMode", label:local("List", "表示対象"), value:modes[int(adding)], options:modes,
-                    help:local("Switch between listed entries and available records. Restart the game to apply changes to all saves.",
-                        "左右で登録済みと追加候補を切り替えます。変更はゲーム再起動後に全セーブへ反映されます。")},
+                    help:local("Switch between listed entries and available records. Changes apply immediately to all saves.",
+                        "左右で登録済みと追加候補を切り替えます。変更は全セーブにすぐ反映されます。")},
                 {type:"search", label:local("Search by name or ID", "名前・IDで検索"),
                     value:query || local("Search", "検索"), help:query || local("Search the entire list by name, plugin or local ID.",
                         "名前、プラグイン名、ローカルIDの一部で全ページを検索します。")}
